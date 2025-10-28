@@ -1,0 +1,432 @@
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      new Vue({
+        el: '#discoverApp',
+        data() {
+          return {
+            discoveredDevices: [],
+            isDiscovering: false,
+            discoveryProgress: 0,
+            discoveryMessage: '',
+            selectedDevices: [],
+            batches: [],
+            selectedBatchId: null,
+            batchDialogVisible: false,
+            addingDevices: [],
+            currentSingleDevice: null,
+            isSingleDeviceMode: false,
+            isBatchAdding: false,
+            form: {
+              batch: null
+            }
+          };
+        },
+        
+        mounted() {
+          this.loadBatches().catch(error => {
+            console.error('加载批次列表失败:', error);
+          });
+          
+          this.initDeviceDiscovery();
+          this.fetchDiscoveredDevices();
+          this.startDeviceDiscovery();
+        },
+        
+        methods: {
+          // 启动设备发现服务
+          async startDeviceDiscovery() {
+            try {
+              console.log('正在启动设备发现服务...');
+              if (window.electronAPI && window.electronAPI.startDeviceDiscovery) {
+                const result = await window.electronAPI.startDeviceDiscovery();
+                if (result && result.success) {
+                  console.log('设备发现服务启动成功');
+                  this.isDiscovering = true;
+                  this.discoveryMessage = '设备发现已启动，正在监听设备广播...';
+                  
+                  // 启动后立即获取一次设备列表
+                  setTimeout(() => {
+                    this.fetchDiscoveredDevices();
+                  }, 1000);
+                } else {
+                  console.error('设备发现服务启动失败:', result?.error || '未知错误');
+                  this.discoveryMessage = '设备发现启动失败: ' + (result?.error || '未知错误');
+                }
+              } else {
+                console.error('electronAPI不存在，无法启动设备发现');
+                this.discoveryMessage = '无法启动设备发现服务：API不可用';
+              }
+            } catch (error) {
+              console.error('启动设备发现服务时发生异常:', error);
+              this.discoveryMessage = '启动设备发现服务失败: ' + error.message;
+            }
+          },
+          
+          // 返回首页
+          goBack() {
+            this.stopDeviceDiscovery();
+            window.location.href = 'index.html';
+          },
+          
+          // 停止设备发现服务
+          async stopDeviceDiscovery() {
+            try {
+              if (window.electronAPI && window.electronAPI.stopDeviceDiscovery) {
+                await window.electronAPI.stopDeviceDiscovery();
+                console.log('设备发现服务已停止');
+                this.isDiscovering = false;
+              }
+            } catch (error) {
+              console.error('停止设备发现服务时发生异常:', error);
+            }
+          },
+          
+          // 检查设备是否正在添加
+          isAddingDevice(device) {
+            const deviceId = device.ip;
+            return this.addingDevices.includes(deviceId);
+          },
+          
+          // 获取行的唯一标识符
+          getRowKey(row) {
+            return row.ip;
+          },
+          
+          // 添加或更新设备
+          addOrUpdateDevice(deviceData) {
+            try {
+              console.log('开始处理设备数据:', deviceData);
+              
+              // 标准化设备数据
+              const device = this.normalizeDeviceData(deviceData);
+              
+              if (!device.ip) {
+                console.warn('忽略无效设备，缺少IP地址:', device);
+                return;
+              }
+              
+              const deviceId = device.ip;
+              const existingIndex = this.discoveredDevices.findIndex(d => d.ip === deviceId);
+              
+              if (existingIndex >= 0) {
+                // 更新现有设备 - 使用Vue.set确保响应式
+                this.$set(this.discoveredDevices, existingIndex, {
+                  ...this.discoveredDevices[existingIndex],
+                  ...device,
+                  heartbeatTime: device.heartbeatTime || new Date().toLocaleString()
+                });
+                console.log('更新设备:', deviceId);
+              } else {
+                // 添加新设备 - 使用Vue.set确保响应式
+                this.discoveredDevices.push(device);
+                console.log('新增设备:', deviceId);
+              }
+              
+              console.log('当前设备列表:', this.discoveredDevices);
+              
+            } catch (error) {
+              console.error('添加或更新设备时出错:', error, deviceData);
+            }
+          },
+          
+          // 标准化设备数据
+          normalizeDeviceData(deviceData) {
+            // 处理不同的数据格式
+            let device = { ...deviceData };
+            
+            // 确保device是一个对象
+            if (typeof device !== 'object' || device === null) {
+              console.warn('忽略非对象设备数据:', deviceData);
+              return { ip: '', serialNumber: '未知', deviceType: 'Unknown', port: '34508', status: 'offline' };
+            }
+            
+            // 从主进程发送的设备数据中提取字段
+            // 特别注意：主进程使用isOnline字段表示状态，值为"在线"/"离线"
+            return {
+              ip: device.ip || device.deviceId || '',
+              serialNumber: device.serialNumber || device.sn || device.deviceCode || '未知',
+              deviceType: device.deviceType || device.type || 'Unknown',
+              port: device.port || '34508',
+              macAddress: device.macAddress || device.mac || 'N/A',
+              gateway: device.gateway || '未知',
+              subnetMask: device.subnetMask || device.netmask || '255.255.255.0',
+              status: this.normalizeStatus(device.status || device.isOnline),
+              heartbeatTime: device.heartbeatTime || device.lastSeen || new Date().toLocaleString()
+            };
+          },
+          
+          // 标准化状态
+          normalizeStatus(status) {
+            if (status === 'online' || status === '在线' || status === true) {
+              return 'online';
+            } else if (status === 'offline' || status === '离线' || status === false) {
+              return 'offline';
+            }
+            return status || 'online';
+          },
+          
+          // 处理选择变化
+          handleSelectionChange(selection) {
+            this.selectedDevices = selection;
+          },
+          
+          // 一键添加设备
+          batchAddDevices() {
+            if (this.selectedDevices.length > 0) {
+              console.log('开始批量添加设备，选中设备数量:', this.selectedDevices.length);
+              
+              // 重置状态
+              this.selectedBatchId = null;
+              this.isSingleDeviceMode = false;
+              
+              // 确保批次数据已加载后再显示弹窗
+              this.loadBatches().then(() => {
+                console.log('批次数据加载完成，显示批量添加弹窗');
+                this.batchDialogVisible = true;
+              }).catch(error => {
+                console.error('加载批次列表失败:', error);
+                // 即使加载失败也显示弹窗，使用默认批次数据
+                this.batchDialogVisible = true;
+              });
+            } else {
+              this.$message.warning('请先选择要添加的设备');
+            }
+          },
+          
+          // 确认批次添加
+          async confirmBatchAdd() {
+            try {
+              if (this.isSingleDeviceMode && this.currentSingleDevice) {
+                await this.addSingleDeviceToBackend();
+              } else {
+                await this.batchAddDevicesToBackend();
+              }
+            } catch (error) {
+              console.error('添加设备时出错:', error);
+              this.$message.error(`添加设备失败：${error.message}`);
+              this.handleBatchDialogClose();
+            }
+          },
+          
+          // 批量添加设备到后端
+          async batchAddDevicesToBackend() {
+            if (this.selectedDevices.length === 0) {
+              this.$message.warning('没有选中任何设备');
+              return;
+            }
+            
+            this.isBatchAdding = true;
+            
+            const devicesToAdd = this.selectedDevices.map(device => ({
+              ip: device.ip,
+              port: device.port,
+              name: device.deviceType || `设备${device.ip}`,
+              deviceType: device.deviceType,
+              serialNumber: device.serialNumber,
+              macAddress: device.macAddress,
+              batch: this.selectedBatchId
+            }));
+            
+            try {
+              console.log('开始批量添加设备:', devicesToAdd);
+              
+              if (window.electronAPI && window.electronAPI.batchAddDevices) {
+                const result = await window.electronAPI.batchAddDevices(devicesToAdd);
+                
+                if (result && (result.success || result.successCount > 0)) {
+                  const successCount = result.successCount || devicesToAdd.length;
+                  const failureCount = result.failureCount || 0;
+                  
+                  this.$message.success(`成功添加 ${successCount} 个设备${failureCount > 0 ? `，失败 ${failureCount} 个` : ''}`);
+                  
+                  if (result.failures && result.failures.length > 0) {
+                    let errorMsg = '以下设备添加失败：'
+                    result.failures.forEach(failure => {
+                      errorMsg += `- ${failure.ip}:${failure.port}：${failure.error}`;
+                    });
+                    this.$message.error(errorMsg);
+                  }
+                  
+                  // 刷新设备列表
+                  if (window.electronAPI.refreshDeviceList) {
+                    window.electronAPI.refreshDeviceList();
+                  }
+                  
+                  // 清空选中设备
+                  this.selectedDevices = [];
+                } else {
+                  this.$message.error(`批量添加设备失败：${result?.error || '未知错误'}`);
+                }
+              } else {
+                // 模拟成功
+                this.$message.success(`成功添加 ${devicesToAdd.length} 个设备（模拟）`);
+                this.selectedDevices = [];
+              }
+            } catch (error) {
+              console.error('批量添加设备时出错:', error);
+              this.$message.error(`批量添加设备失败：${error.message}`);
+            } finally {
+              this.isBatchAdding = false;
+              this.handleBatchDialogClose();
+            }
+          },
+          
+          // 关闭批次弹窗
+          handleBatchDialogClose() {
+            this.batchDialogVisible = false;
+            this.selectedBatchId = null;
+            this.currentSingleDevice = null;
+            this.isSingleDeviceMode = false;
+            this.isBatchAdding = false;
+          },
+          
+          // 单个设备添加
+          addSingleDevice(device) {
+            console.log('添加设备按钮被点击，设备信息:', device);
+            const deviceId = device.ip;
+            
+            if (this.addingDevices.includes(deviceId)) {
+              return;
+            }
+            
+            this.currentSingleDevice = device;
+            this.isSingleDeviceMode = true;
+            
+            // 确保批次数据已加载后再显示弹窗
+            this.loadBatches().then(() => {
+              console.log('批次数据加载完成，显示弹窗');
+              this.batchDialogVisible = true;
+            }).catch(error => {
+              console.error('加载批次列表失败:', error);
+              // 即使加载失败也显示弹窗，使用默认批次数据
+              this.batchDialogVisible = true;
+            });
+          },
+          
+          // 添加单个设备到后端
+          async addSingleDeviceToBackend() {
+            const deviceId = this.currentSingleDevice.ip;
+            this.addingDevices.push(deviceId);
+            
+            try {
+              if (window.electronAPI && window.electronAPI.addDevice) {
+                const result = await window.electronAPI.addDevice({
+                  ip: this.currentSingleDevice.ip,
+                  port: this.currentSingleDevice.port,
+                  name: this.currentSingleDevice.deviceType || `设备${this.currentSingleDevice.ip}`,
+                  deviceType: this.currentSingleDevice.deviceType,
+                  serialNumber: this.currentSingleDevice.serialNumber,
+                  macAddress: this.currentSingleDevice.macAddress,
+                  batch: this.selectedBatchId
+                });
+                
+                if (result && result.success) {
+                  this.$message.success(`设备 ${this.currentSingleDevice.ip} 已添加成功`);
+                  if (window.electronAPI.refreshDeviceList) {
+                    window.electronAPI.refreshDeviceList();
+                  }
+                } else {
+                  this.$message.error(`添加设备失败：${result?.error || '未知错误'}`);
+                }
+              } else {
+                this.$message.success(`设备 ${this.currentSingleDevice.ip} 已添加成功（模拟）`);
+              }
+            } catch (error) {
+              console.error('添加设备时出错:', error);
+              this.$message.error(`添加设备失败：${error.message || '未知错误'}`);
+            } finally {
+              this.addingDevices = this.addingDevices.filter(id => id !== deviceId);
+              this.handleBatchDialogClose();
+            }
+          },
+          
+          // 初始化设备发现监听
+          initDeviceDiscovery() {
+            try {
+              if (window.electronAPI && window.electronAPI.onDiscoveryProgress) {
+                window.electronAPI.onDiscoveryProgress((event, data) => {
+                  try {
+                    console.log('收到设备发现数据:', data);
+                    
+                    // 处理不同的数据格式
+                    if (data.devices && Array.isArray(data.devices)) {
+                      console.log('处理设备数组，数量:', data.devices.length);
+                      data.devices.forEach(device => {
+                        this.addOrUpdateDevice(device);
+                      });
+                    } else if (data.newDevice) {
+                      console.log('处理单个新设备');
+                      this.addOrUpdateDevice(data.newDevice);
+                    } else if (data.ip) {
+                      console.log('处理设备对象');
+                      this.addOrUpdateDevice(data);
+                    } else if (data.action === 'add' && data.devices) {
+                      console.log('处理添加动作的设备');
+                      data.devices.forEach(device => {
+                        this.addOrUpdateDevice(device);
+                      });
+                    } else if (data.action === 'update' && data.devices) {
+                      console.log('处理更新动作的设备');
+                      data.devices.forEach(device => {
+                        this.addOrUpdateDevice(device);
+                      });
+                    } else if (data.action === 'offline' && data.devices) {
+                      console.log('处理离线动作的设备');
+                      data.devices.forEach(device => {
+                        this.addOrUpdateDevice(device);
+                      });
+                    }
+                    
+                    // 更新发现状态
+                    if (data.message) {
+                      this.discoveryMessage = data.message;
+                    }
+                    if ('isDiscovering' in data) {
+                      this.isDiscovering = data.isDiscovering;
+                    }
+                    
+                  } catch (error) {
+                    console.error('处理设备发现数据时出错:', error, data);
+                  }
+                });
+                console.log('设备发现监听已初始化');
+              } else {
+                console.log('electronAPI不存在，跳过设备发现监听初始化');
+              }
+            } catch (error) {
+              console.error('初始化设备发现监听失败:', error);
+            }
+          },
+          
+          // 获取已发现的设备列表
+          async fetchDiscoveredDevices() {
+            try {
+              if (window.electronAPI && window.electronAPI.getDiscoveredDevices) {
+                const result = await window.electronAPI.getDiscoveredDevices();
+                console.log('获取设备列表结果:', result);
+                
+                if (result && result.success) {
+                  const devices = result.devices || [];
+                  console.log(`获取到 ${devices.length} 个设备`);
+                  
+                  // 清空并重新添加设备
+                  this.discoveredDevices = [];
+                  devices.forEach(device => {
+                    this.addOrUpdateDevice(device);
+                  });
+                  
+                  console.log('设备列表更新完成，当前数量:', this.discoveredDevices.length);
+                } else {
+                  console.warn('获取设备列表失败:', result?.error);
+                }
+              } else {
+                console.log('electronAPI不存在，无法获取设备列表');
+              }
+            } catch (error) {
+              console.error('获取设备列表时发生异常:', error);
+            }
+          }
+        }
+      });
+    });
+  </script>

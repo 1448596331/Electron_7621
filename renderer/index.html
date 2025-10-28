@@ -1,0 +1,187 @@
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>设备自动化测试工具</title>
+  <!-- 引入Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 引入Element UI -->
+  <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+  <script src="https://unpkg.com/vue@2/dist/vue.js"></script>
+  <script src="https://unpkg.com/element-ui/lib/index.js"></script>
+</head>
+<body class="bg-gray-100 p-4">
+  <div id="app" class="max-w-none mx-auto h-full flex flex-col">
+    <!-- 顶部按钮区 -->
+    <div class="flex justify-between items-center mb-4">
+      <div class="flex gap-2">
+        <el-button type="primary" @click="showAddDeviceModal = true">添加设备</el-button>
+        <el-button type="primary" @click="discoverDevices">设备发现</el-button>
+        <el-button type="primary" @click="reconnectDevices">设备重连</el-button>
+        <el-button type="primary" @click="openLocalIPConfig">本机IP配置</el-button>
+      </div>
+      <div class="flex gap-2">
+        <el-button type="success" @click="startTest" :disabled="selectedDeviceIds.length === 0 || isTesting">一键测试</el-button>
+        <el-button type="danger" @click="stopTest" :disabled="!isTesting">停止测试</el-button>
+        <el-button type="primary" @click="viewTestProgress">测试进度查看</el-button>
+        <el-button type="warning" @click="exportTestResult">导出</el-button>
+      </div>
+    </div>
+
+    <!-- 设备列表区域 -->
+    <div class="flex-grow overflow-auto">
+      <el-table 
+        :data="devices" 
+        border
+        style="width: 100%"
+        @selection-change="handleSelectionChange"
+        cell-style="text-align: center;"
+        header-cell-style="text-align: center;"
+      >
+        <el-table-column type="selection" width="55" align="center"></el-table-column>
+        <el-table-column prop="id" label="ID" width="80"></el-table-column>
+        <el-table-column prop="ip" label="IP地址" width="150"></el-table-column>
+        <el-table-column prop="port" label="端口" width="100"></el-table-column>
+        <el-table-column prop="device_code" label="设备编码" width="auto">
+          <template slot-scope="scope">
+            <span>{{ scope.row.device_code || '' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="TCP状态" width="120">
+          <template slot-scope="scope">
+            <el-tag :type="scope.row.tcpStatus ? 'success' : 'danger'" size="small">
+              {{ scope.row.tcpStatus ? '已连接' : '未连接' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="测试进度" width="120">
+          <template slot-scope="scope">
+            <el-progress 
+              :percentage="scope.row.progress || 0" 
+              stroke-width="6"
+            ></el-progress>
+          </template>
+        </el-table-column>
+        <el-table-column prop="testResult" label="测试结果" width="150">
+          <template slot-scope="scope">
+            <el-tag :type="getResultTagType(scope.row.testResult)" v-if="scope.row.testResult">
+              {{ getResultText(scope.row.testResult) }}
+            </el-tag>
+            <span v-else>未测试</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="batch" label="所属批次" width="auto"></el-table-column>
+        <el-table-column prop="last_test_time" label="测试时间" width="180">
+          <template slot-scope="scope">
+            <span>{{ scope.row.last_test_time ? new Date(scope.row.last_test_time).toLocaleString() : '' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="160" fixed="right" align="center">
+          <template slot-scope="scope">
+            <el-button type="primary" size="small" @click="editDevice(scope.row)" style="margin-right: 5px;">编辑</el-button>
+            <el-button type="danger" size="small" @click="deleteDevice(scope.row.id)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      
+      <div class="flex justify-between items-center mt-4 px-4">
+        <div class="text-sm text-gray-600">
+          共 {{ totalDevices }} 条记录
+        </div>
+        <el-pagination
+          @size-change="handleSizeChange"
+          @current-change="handleCurrentChange"
+          :current-page="currentPage"
+          :page-sizes="[10, 20, 50, 100]"
+          :page-size="pageSize"
+          layout="total, sizes, prev, pager, next, jumper"
+          :total="totalDevices"
+        >
+        </el-pagination>
+      </div>
+    </div>
+    
+    <!-- 添加/编辑设备的模态框 -->
+    <el-dialog 
+      :visible.sync="showAddDeviceModal"
+      width="500px"
+      @close="handleCloseModal"
+    >
+      <!-- 自定义标题，使用slot让Vue解析模板语法 -->
+      <template slot="title">
+        {{ editingDevice ? '编辑设备' : '添加设备' }}
+      </template>
+      
+      <el-form ref="deviceForm" :model="deviceForm" :rules="formRules" label-width="80px">
+        <!-- 将普通的el-input替换为el-autocomplete组件 -->
+        <el-form-item label="IP地址" prop="ip">
+          <el-autocomplete
+            v-model="deviceForm.ip"
+            :fetch-suggestions="queryIPAddresses"
+            placeholder="请输入IP地址"
+            value-key="ip"
+            :trigger-on-focus="true"
+            :popper-append-to-body="false"
+            @select="handleIPSelect"
+          ></el-autocomplete>
+        </el-form-item>
+        
+        <!-- 端口输入框改为 el-autocomplete 组件 -->
+        <el-form-item label="端口" prop="port">
+          <el-autocomplete
+            v-model="deviceForm.port"
+            :fetch-suggestions="queryPorts"
+            placeholder="请输入端口号"
+            value-key="port"
+            :trigger-on-focus="true"
+            @select="handlePortSelect"
+          ></el-autocomplete>
+        </el-table-column>
+        <el-form-item label="所属批次" prop="batch">
+          <!-- 所属批次输入框 -->
+          <el-input v-model="deviceForm.batch" placeholder="请输入所属批次"></el-input>
+        </el-form-item>
+      </el-form>
+      <div slot="footer" class="dialog-footer">
+        <el-button @click="handleCloseModal">取消</el-button>
+        <el-button type="primary" @click="editingDevice ? updateDevice() : addDevice()">确定</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 本机IP配置弹窗 - 必须放在#app内部 -->
+    <!-- 本机IP配置弹窗 -->
+    <el-dialog 
+      :visible.sync="configLocalIP"
+      width="500px"
+      title="本机IP配置"
+      @close="handleCloseLocalIPConfig"
+    >
+      <el-form ref="localIPForm" :model="localIPForm" label-width="120px">
+      <!-- 只保留选择网络接口部分 -->
+      <el-form-item label="选择网络接口">
+        <el-select 
+          v-model="localIPForm.selectedInterface" 
+          placeholder="请选择网络接口"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="interface in networkInterfaces"
+            :key="`${interface.name} -${interface.address}`"
+            :label="interface.address"
+            :value="interface.address"
+          >
+            <span style="float: left">{{ interface.name }}</span>
+            <span style="float: right; color: #8492a6; font-size: 13px">{{ interface.address }}</span>
+          </el-option>
+        </el-select>
+      </el-form-item>
+    </el-form>
+    <div slot="footer" class="dialog-footer">
+      <el-button @click="handleCloseLocalIPConfig">取消</el-button>
+      <el-button type="primary" @click="saveLocalIPConfig">确定</el-button>
+    </div>
+    </el-dialog>
+  </div>
+
+  <script src="./renderer.js"></script>
+</body>
+</html>
