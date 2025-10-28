@@ -127,7 +127,28 @@ function register() {
       console.error('删除设备失败:', error);
       return { success: false, error: error.message };
     }
-  });
+  }),
+
+  // 更新测试结果
+  ipcMain.handle('device:updateTestResult', async (event, { deviceId, testResult }) => {
+    try {
+      console.log('更新测试结果:', { deviceId, testResult });
+      
+      if (!deviceId) {
+        return { success: false, error: '设备ID不能为空' };
+      }
+      
+      if (!testResult || (testResult !== 'pass' && testResult !== 'fail')) {
+        return { success: false, error: '测试结果必须为pass或fail' };
+      }
+      
+      const result = await device.updateTestResult(deviceId, testResult);
+      return { success: true, result };
+    } catch (error) {
+      console.error('更新测试结果失败:', error);
+      return { success: false, error: error.message };
+    }
+  }),
 
   // 测试流程：开始测试
   ipcMain.handle('test:start', async (event, deviceIds) => {

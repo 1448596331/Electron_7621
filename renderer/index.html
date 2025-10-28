@@ -1,3 +1,4 @@
+<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
@@ -61,9 +62,15 @@
             ></el-progress>
           </template>
         </el-table-column>
+         <!-- 测试结果列 - 使用安全调用 -->
         <el-table-column prop="testResult" label="测试结果" width="150">
           <template slot-scope="scope">
-            <el-tag :type="getResultTagType(scope.row.testResult)" v-if="scope.row.testResult">
+            <el-tag 
+              :type="getResultTagType(scope.row.testResult)" 
+              v-if="scope.row.testResult"
+              @click="handleTestResultClick(scope.row)"
+              style="cursor: pointer;"
+            >
               {{ getResultText(scope.row.testResult) }}
             </el-tag>
             <span v-else>未测试</span>
@@ -100,6 +107,7 @@
       </div>
     </div>
     
+
     <!-- 添加/编辑设备的模态框 -->
     <el-dialog 
       :visible.sync="showAddDeviceModal"
@@ -147,7 +155,52 @@
       </div>
     </el-dialog>
 
-    <!-- 本机IP配置弹窗 - 必须放在#app内部 -->
+    <!-- 手动标定弹窗 - 使用安全调用 -->
+    <el-dialog 
+      title="测试结果标定" 
+      :visible.sync="showCalibrationModal" 
+      width="600px"
+      :before-close="handleCloseCalibrationModal"
+    >
+      <el-form :model="calibrationForm" label-width="120px">
+        <!-- 测试结果 -->
+        <el-form-item label="测试结果：">
+          <el-radio-group v-model="calibrationForm.testResult" @change="handleTestResultChange">
+            <el-radio label="pass">通过</el-radio>
+            <el-radio label="fail">失败</el-radio>
+          </el-radio-group>
+        </el-form-item>
+
+        <!-- 失败原因（仅失败时显示） -->
+        <el-form-item v-if="calibrationForm.testResult === 'fail'" label="失败原因：">
+          <el-input
+            type="textarea"
+            :rows="3"
+            v-model="calibrationForm.failureReason"
+            placeholder="请输入测试失败的具体原因"
+          ></el-input>
+        </el-form-item>
+
+        <!-- 标定问题元器件（仅失败时显示） -->
+        <el-form-item v-if="calibrationForm.testResult === 'fail'" label="标定问题元器件：">
+          <el-checkbox-group v-model="calibrationForm.failedComponents">
+            <el-checkbox label="RJ45" @change="handleComponentChange('RJ45')">RJ45</el-checkbox>
+            <el-checkbox label="Audio out" @change="handleComponentChange('Audio out')">Audio out</el-checkbox>
+            <el-checkbox label="DSP" @change="handleComponentChange('DSP')">DSP</el-checkbox>
+            <el-checkbox label="RS485" @change="handleComponentChange('RS485')">RS485</el-checkbox>
+            <el-checkbox label="Mic" @change="handleComponentChange('Mic')">Mic</el-checkbox>
+            <el-checkbox label="Audio in" @change="handleComponentChange('Audio in')">Audio in</el-checkbox>
+            <el-checkbox label="Relay" @change="handleComponentChange('Relay')">Relay</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+      </el-form>
+
+      <div slot="footer" class="dialog-footer">
+        <el-button @click="handleCloseCalibrationModal">取 消</el-button>
+        <el-button type="primary" @click="handleConfirmCalibration">确 定</el-button>
+      </div>
+    </el-dialog>
+
     <!-- 本机IP配置弹窗 -->
     <el-dialog 
       :visible.sync="configLocalIP"
@@ -182,6 +235,30 @@
     </el-dialog>
   </div>
 
+  <!-- 安全调用脚本 -->
+  <script>
+    // 全局安全调用函数
+    function safeCalibrationManagerCall(methodName, ...args) {
+      if (window.app && window.app.calibrationManager && typeof window.app.calibrationManager[methodName] === 'function') {
+        return window.app.calibrationManager[methodName](...args);
+      } else {
+        console.warn(`calibrationManager.${methodName} 方法不可用`);
+        return null;
+      }
+    }
+    
+    // 全局错误处理
+    window.addEventListener('error', function(event) {
+      if (event.error && event.error.message && event.error.message.includes('calibrationManager')) {
+        console.warn('calibrationManager相关错误被捕获:', event.error.message);
+        event.preventDefault();
+      }
+    });
+  </script>
+  
+  <!-- 先引入calibration.js -->
+  <script src="./calibration.js"></script>
+  <!-- 再引入renderer.js -->
   <script src="./renderer.js"></script>
 </body>
 </html>

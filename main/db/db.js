@@ -222,6 +222,22 @@ const device = {
     });
   },
 
+  // 更新测试结果
+  updateTestResult: (deviceId, testResult) => {
+    return new Promise((resolve, reject) => {
+      const db = new sqlite3.Database(dbPath);
+      const sql = `UPDATE devices SET testResult = ?, last_test_time = CURRENT_TIMESTAMP WHERE id = ?`;
+      db.run(sql, [testResult, deviceId], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.changes);
+        }
+        db.close();
+      });
+    });
+  },
+
   // 删除设备（软删除）
   deleteDevice: (deviceId) => {
     return new Promise((resolve, reject) => {

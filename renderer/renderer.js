@@ -4,8 +4,11 @@ if (!app) {
   console.error('未找到app元素');
 }
 
+// 移除require语句，直接使用全局的CalibrationManager类
+// CalibrationManager类现在通过script标签引入，在全局作用域中可用
+
 document.addEventListener('DOMContentLoaded', () => {
-  new Vue({
+  const vm = new Vue({
     el: '#app',
     data() {
       return {
@@ -30,6 +33,18 @@ document.addEventListener('DOMContentLoaded', () => {
         pageSize: 10, // 每页显示数量
         totalDevices: 0, // 设备总数量
         
+        // 标定相关数据
+        showCalibrationModal: false, // 标定弹窗状态
+        calibratingDevice: null, // 当前标定的设备
+        calibrationForm: {
+          testResult: 'pass',
+          failureReason: '',
+          failedComponents: []
+        },
+        
+        // 标定管理器 - 初始化为null，在mounted中初始化
+        calibrationManager: null,
+        
         // 表单验证规则
         formRules: {
           ip: [
@@ -52,6 +67,9 @@ document.addEventListener('DOMContentLoaded', () => {
       console.log('组件已挂载，立即注册IPC监听器');
       this.registerIpcListeners();
       this.loadDevices();
+      
+      // 初始化标定管理器
+      this.calibrationManager = new CalibrationManager(this);
     },
     // 添加组件销毁钩子，清理监听器
     beforeDestroy() {
@@ -158,120 +176,178 @@ document.addEventListener('DOMContentLoaded', () => {
         console.log('IPC监听器注册完成');
       },
       
-       // 显示本机IP配置弹窗
-  async openLocalIPConfig() {
-    try {
-      console.log('点击了本机IP配置按钮，开始执行openLocalIPConfig方法');
+      // 处理测试结果点击事件
+      handleTestResultClick(device) {
+        console.log('点击测试结果:', device);
+        if (this.calibrationManager && typeof this.calibrationManager.handleTestResultClick === 'function') {
+          this.calibrationManager.handleTestResultClick(device);
+        } else {
+          console.warn('calibrationManager.handleTestResultClick 方法不可用');
+          // 如果标定管理器不可用，直接打开标定弹窗
+          this.openCalibrationModal(device);
+        }
+      },
       
-      // 获取本机实际网络接口列表
-      if (window.electronAPI && window.electronAPI.getNetworkInterfaces) {
+      // 处理关闭标定弹窗
+      handleCloseCalibrationModal() {
+        if (this.calibrationManager && typeof this.calibrationManager.closeCalibrationModal === 'function') {
+          this.calibrationManager.closeCalibrationModal();
+        } else {
+          console.warn('calibrationManager.closeCalibrationModal 方法不可用');
+          // 如果标定管理器不可用，直接关闭弹窗
+          this.showCalibrationModal = false;
+        }
+      },
+      
+      // 处理测试结果变更
+      handleTestResultChange(value) {
+        if (this.calibrationManager && typeof this.calibrationManager.handleTestResultChange === 'function') {
+          this.calibrationManager.handleTestResultChange(value);
+        } else {
+          console.warn('calibrationManager.handleTestResultChange 方法不可用');
+        }
+      },
+      
+      // 处理元器件变更
+      handleComponentChange(component) {
+        if (this.calibrationManager && typeof this.calibrationManager.handleComponentChange === 'function') {
+          this.calibrationManager.handleComponentChange(component);
+        } else {
+          console.warn('calibrationManager.handleComponentChange 方法不可用');
+        }
+      },
+      
+      // 处理确认标定
+      handleConfirmCalibration() {
+        if (this.calibrationManager && typeof this.calibrationManager.handleConfirmCalibration === 'function') {
+          this.calibrationManager.handleConfirmCalibration();
+        } else {
+          console.warn('calibrationManager.handleConfirmCalibration 方法不可用');
+          // 如果标定管理器不可用，直接关闭弹窗
+          this.showCalibrationModal = false;
+        }
+      },
+      
+      // 打开标定弹窗
+      openCalibrationModal(device) {
+        this.calibratingDevice = device;
+        this.showCalibrationModal = true;
+      },
+      
+      // 显示本机IP配置弹窗
+      async openLocalIPConfig() {
         try {
-          const result = await window.electronAPI.getNetworkInterfaces();
-          if (result.success && result.interfaces && result.interfaces.length > 0) {
-            console.log('获取网络接口成功:', result.interfaces);
-            this.networkInterfaces = result.interfaces;
+          console.log('点击了本机IP配置按钮，开始执行openLocalIPConfig方法');
+          
+          // 获取本机实际网络接口列表
+          if (window.electronAPI && window.electronAPI.getNetworkInterfaces) {
+            try {
+              const result = await window.electronAPI.getNetworkInterfaces();
+              if (result.success && result.interfaces && result.interfaces.length > 0) {
+                console.log('获取网络接口成功:', result.interfaces);
+                this.networkInterfaces = result.interfaces;
+              } else {
+                console.warn('未获取到网络接口，使用默认值');
+                // 如果获取失败，使用默认值
+                this.networkInterfaces = [
+                  { name: '本地连接', address: '192.168.1.100' },
+                  { name: '无线连接', address: '192.168.1.101' }
+                ];
+              }
+            } catch (error) {
+              console.error('获取网络接口失败:', error);
+              this.networkInterfaces = [
+                { name: '本地连接', address: '192.168.1.100' },
+                { name: '无线连接', address: '192.168.1.101' }
+              ];
+            }
           } else {
-            console.warn('未获取到网络接口，使用默认值');
-            // 如果获取失败，使用默认值
+            console.warn('electronAPI不可用，使用默认网络接口');
             this.networkInterfaces = [
               { name: '本地连接', address: '192.168.1.100' },
               { name: '无线连接', address: '192.168.1.101' }
             ];
           }
-        } catch (error) {
-          console.error('获取网络接口失败:', error);
-          this.networkInterfaces = [
-            { name: '本地连接', address: '192.168.1.100' },
-            { name: '无线连接', address: '192.168.1.101' }
-          ];
-        }
-      } else {
-        console.warn('electronAPI不可用，使用默认网络接口');
-        this.networkInterfaces = [
-          { name: '本地连接', address: '192.168.1.100' },
-          { name: '无线连接', address: '192.168.1.101' }
-        ];
-      }
+          
+          // 重置表单
+          this.localIPForm = {
+            selectedInterface: null
+          };
       
-      // 重置表单
-      this.localIPForm = {
-        selectedInterface: null
-      };
-
-       // 获取已配置的本机IP
-    if (window.electronAPI && window.electronAPI.getLocalIP) {
-      try {
-        const ipResult = await window.electronAPI.getLocalIP();
-        if (ipResult.success && ipResult.localIP) {
-          console.log('获取已配置的本机IP成功:', ipResult.localIP);
-          this.currentLocalIP = ipResult.localIP;
-          // 检查网络接口列表中是否有匹配的IP，如果有则选中
-          const matchedInterface = this.networkInterfaces.find(iface => iface.address === ipResult.localIP);
-          if (matchedInterface) {
-            this.localIPForm.selectedInterface = matchedInterface.address;
+           // 获取已配置的本机IP
+        if (window.electronAPI && window.electronAPI.getLocalIP) {
+          try {
+            const ipResult = await window.electronAPI.getLocalIP();
+            if (ipResult.success && ipResult.localIP) {
+              console.log('获取已配置的本机IP成功:', ipResult.localIP);
+              this.currentLocalIP = ipResult.localIP;
+              // 检查网络接口列表中是否有匹配的IP，如果有则选中
+              const matchedInterface = this.networkInterfaces.find(iface => iface.address === ipResult.localIP);
+              if (matchedInterface) {
+                this.localIPForm.selectedInterface = matchedInterface.address;
+              }
+            }
+          } catch (error) {
+            console.error('获取已配置的本机IP失败:', error);
           }
         }
-      } catch (error) {
-        console.error('获取已配置的本机IP失败:', error);
-      }
-    }
+          
+          console.log('准备显示本机IP配置弹窗，configLocalIP设置为true');
+          this.configLocalIP = true;
+          console.log('弹窗显示状态已设置，当前configLocalIP:', this.configLocalIP);
+          
+        } catch (error) {
+          console.error('打开本机IP配置失败:', error);
+          console.error('错误详情:', error.stack);
+          this.$message.error('打开本机IP配置失败: ' + error.message);
+        }
+      },
       
-      console.log('准备显示本机IP配置弹窗，configLocalIP设置为true');
-      this.configLocalIP = true;
-      console.log('弹窗显示状态已设置，当前configLocalIP:', this.configLocalIP);
+      // 处理网络接口选择
+      handleInterfaceSelect(interfaceInfo) {
+        if (interfaceInfo) {
+          this.localIPForm.customIP = interfaceInfo.address;
+        }
+      },
       
-    } catch (error) {
-      console.error('打开本机IP配置失败:', error);
-      console.error('错误详情:', error.stack);
-      this.$message.error('打开本机IP配置失败: ' + error.message);
-    }
-  },
-
-  // 处理网络接口选择
-  handleInterfaceSelect(interfaceInfo) {
-    if (interfaceInfo) {
-      this.localIPForm.customIP = interfaceInfo.address;
-    }
-  },
-
-  // 处理自定义IP输入
-  handleCustomIPInput() {
-    this.localIPForm.selectedInterface = null;
-  },
-
-  // 保存本机IP配置
-  async saveLocalIPConfig() {
-    if (!this.localIPForm.selectedInterface) {
-      this.$message.error('请选择网络接口');
-      return;
-    }
-    
-    // 现在selectedInterface直接就是IP地址了
-    const ipAddress = this.localIPForm.selectedInterface;
-    
-    try {
-      // 使用预加载脚本中定义的方法
-      const result = await window.electronAPI.setLocalIP(ipAddress);
-      if (result.success) {
-        this.$message.success('本机IP配置保存成功');
+      // 处理自定义IP输入
+      handleCustomIPInput() {
+        this.localIPForm.selectedInterface = null;
+      },
+      
+      // 保存本机IP配置
+      async saveLocalIPConfig() {
+        if (!this.localIPForm.selectedInterface) {
+          this.$message.error('请选择网络接口');
+          return;
+        }
+        
+        // 现在selectedInterface直接就是IP地址了
+        const ipAddress = this.localIPForm.selectedInterface;
+        
+        try {
+          // 使用预加载脚本中定义的方法
+          const result = await window.electronAPI.setLocalIP(ipAddress);
+          if (result.success) {
+            this.$message.success('本机IP配置保存成功');
+            this.configLocalIP = false;
+          } else {
+            this.$message.error('保存本机IP配置失败: ' + result.error);
+          }
+        } catch (error) {
+          console.error('保存本机IP配置失败:', error);
+          this.$message.error('保存本机IP配置失败: ' + error.message);
+        }
+      },
+      
+      // 关闭本机IP配置弹窗
+      handleCloseLocalIPConfig() {
         this.configLocalIP = false;
-      } else {
-        this.$message.error('保存本机IP配置失败: ' + result.error);
-      }
-    } catch (error) {
-      console.error('保存本机IP配置失败:', error);
-      this.$message.error('保存本机IP配置失败: ' + error.message);
-    }
-  },
-
-  // 关闭本机IP配置弹窗
-  handleCloseLocalIPConfig() {
-    this.configLocalIP = false;
-    this.localIPForm = {
-      selectedInterface: null
-    };
-  },
-  
+        this.localIPForm = {
+          selectedInterface: null
+        };
+      },
+      
       // 加载设备列表（带分页）并同步IP/端口历史记录
       async loadDevices() {
         try {

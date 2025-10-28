@@ -77,5 +77,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('test:batchComplete', listener);
   },
   
-  removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel)
+  removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
+  // 测试结果相关接口
+  updateTestResult: (data) => ipcRenderer.invoke('device:updateTestResult', data),
 });
