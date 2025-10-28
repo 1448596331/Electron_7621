@@ -49,6 +49,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('test:deviceProgress', listener);
     return () => ipcRenderer.removeListener('test:deviceProgress', listener);
   },
+
+  // 设备列表更新监听
+  onDeviceListUpdated: (callback) => {
+    const listener = (event, data) => callback(event, data);
+    ipcRenderer.on('deviceListUpdated', listener);
+    return () => ipcRenderer.removeListener('deviceListUpdated', listener);
+  },
+
+
+  // 测试进度监听
+    onDeviceStatusUpdated: (callback) => {
+    const listener = (event, data) => callback(event, data);
+    ipcRenderer.on('test:deviceStatusUpdated', listener);
+    return () => ipcRenderer.removeListener('test:deviceStatusUpdated', listener);
+  },
   
   onTestBatchProgress: (callback) => {
     const listener = (event, data) => callback(event, data);

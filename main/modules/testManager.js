@@ -20,17 +20,17 @@ const functionTests = {
     name: '停止播放',
     description: '发送停止播放指令',
     hexCommand: "AA 03 01 02 BB EF",
-    expectedResponse: null,
-    timeout: 5000,
-    intervalAfter: 3000
+    expectedResponse: "01 E1",  // 预期的响应
+    timeout: 5000,   // 超时时间
+    intervalAfter: 3000   // 测试完成后等待时间
   },
   playAudio: {
     id: 'playAudio',
     name: '播放音频并调节音量',
     description: '发送播放音频指令，并在播放过程中自动调节音量：2→0→5',
     hexCommand: "AA 06 01 10 7.mp3 0 0 BB EF",
-    expectedResponse: null,
-    timeout: 15000,
+    expectedResponse: "01 E1",
+    timeout: 10000,
     intervalAfter: 0,
     playWithVolumeAdjust: true,  // 标记为播放音频并调节音量功能
     volumeSequence: [2, 0, 5],
@@ -42,8 +42,8 @@ const functionTests = {
     name: '录音采集',
     description: '发送录音采集指令，录音完成后自动上传',
     hexCommand: null,
-    expectedResponse: null,
-    timeout: 10000,
+    expectedResponse: "01 E1",
+    timeout: 10000,   // 等待响应的最大超时时间
     intervalAfter: 5000,
     dynamicCommand: true,
     recordDuration: 5,
@@ -54,7 +54,7 @@ const functionTests = {
     name: '音量调节',
     description: '发送音量调节指令',
     hexCommand: "AA 03 01 05 BB EF",
-    expectedResponse: null,
+    expectedResponse: "01 E1",
     timeout: 5000,
     intervalAfter: 1000
   },
@@ -64,7 +64,7 @@ const functionTests = {
     description: '开启audioin、播放录音文件、关闭audioin',
     hexCommand: "AA 05 01 22 lineen 1 BB EF",
     expectedResponse: "01 E1",
-    timeout: 15000,
+    timeout: 10000,
     intervalAfter: 2000,
     customFunction: true  // 添加自定义函数标志
   },
@@ -74,7 +74,7 @@ const functionTests = {
     description: '发送继电器控制指令',
     hexCommand: "AA 05 01 16 1 0 BB EF",
     expectedResponse: "01 E1",
-    timeout: 15000,
+    timeout: 10000,
     intervalAfter: 2000,
     relaySequence: [1, 0],
     stepInterval: 2000 
@@ -85,7 +85,7 @@ const functionTests = {
     description: '发送恢复出厂设置指令',
     hexCommand: "AA 03 01 09 BB EF",
     expectedResponse: "01 E1",
-    timeout: 1000,
+    timeout: 10000,
     intervalAfter: 2000
   }   
 };

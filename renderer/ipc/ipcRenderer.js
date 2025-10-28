@@ -46,3 +46,64 @@ window.electronAPI.refreshDeviceList = () => {
 window.electronAPI.onDeviceListUpdated = (callback) => {
   ipcRenderer.on('deviceListUpdated', callback);
 };
+
+// 测试进度相关API - 新增缺失的接口 ---监听器
+window.electronAPI.onTestDeviceProgress = (callback) => {
+  ipcRenderer.on('test:deviceProgress', callback);
+};
+
+window.electronAPI.onTestBatchProgress = (callback) => {
+  ipcRenderer.on('test:batchProgress', callback);
+};
+
+window.electronAPI.onTestBatchComplete = (callback) => {
+  ipcRenderer.on('test:batchComplete', callback);
+};
+
+// 移除测试进度监听器
+window.electronAPI.removeAllListeners = (channel) => {
+  ipcRenderer.removeAllListeners(channel);
+};
+
+// 设备管理相关API - 继续添加其他接口
+window.electronAPI.getDevicesByPage = (pageInfo) => {
+  return ipcRenderer.invoke('device:getByPage', pageInfo);
+};
+
+window.electronAPI.updateDevice = (deviceData) => {
+  return ipcRenderer.invoke('device:update', deviceData);
+};
+
+window.electronAPI.deleteDevice = (deviceId) => {
+  return ipcRenderer.invoke('device:delete', deviceId);
+};
+
+// 测试相关API
+window.electronAPI.startTest = (deviceId) => {
+  return ipcRenderer.invoke('test:start', deviceId);
+};
+
+window.electronAPI.startBatchTest = (deviceIds) => {
+  return ipcRenderer.invoke('test:startBatch', deviceIds);
+};
+
+window.electronAPI.stopTest = (deviceId) => {
+  return ipcRenderer.invoke('test:stop', deviceId);
+};
+
+window.electronAPI.stopAllTests = () => {
+  return ipcRenderer.invoke('test:stopAll');
+};
+
+// 网络接口相关API
+window.electronAPI.getNetworkInterfaces = () => {
+  return ipcRenderer.invoke('network:getInterfaces');
+};
+
+window.electronAPI.getLocalIP = () => {
+  return ipcRenderer.invoke('network:getLocalIP');
+};
+
+window.electronAPI.setLocalIP = (ipAddress) => {
+  return ipcRenderer.invoke('network:setLocalIP', ipAddress);
+};
