@@ -80,4 +80,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
   // 测试结果相关接口
   updateTestResult: (data) => ipcRenderer.invoke('device:updateTestResult', data),
+
+  getTestResultDetail: (deviceId) => ipcRenderer.invoke('device:getTestResultDetail', deviceId),  // 获取测试结果详情
+
 });
+
+
+
+
+
+

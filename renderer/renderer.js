@@ -219,12 +219,11 @@ document.addEventListener('DOMContentLoaded', () => {
       
       // 处理确认标定
       handleConfirmCalibration() {
-        if (this.calibrationManager && typeof this.calibrationManager.handleConfirmCalibration === 'function') {
-          this.calibrationManager.handleConfirmCalibration();
+        if (this.calibrationManager && typeof this.calibrationManager.confirmCalibration === 'function') {  /// 确认标定
+          this.calibrationManager.confirmCalibration();
         } else {
-          console.warn('calibrationManager.handleConfirmCalibration 方法不可用');
-          // 如果标定管理器不可用，直接关闭弹窗
-          this.showCalibrationModal = false;
+          console.warn('calibrationManager.confirmCalibration 方法不可用');
+          alert('标定功能暂不可用，请刷新页面重试');
         }
       },
       
@@ -399,7 +398,7 @@ document.addEventListener('DOMContentLoaded', () => {
           this.devices = [];
           this.totalDevices = 0;
           this.$message.error(`加载设备列表失败：${error.message || '未知错误'}`);
-        }
+}
       },
       
       // 同步IP历史记录（去重）
@@ -524,6 +523,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       },
 
+         // 获取故障器件名称（从枚举值转换）
+      getComponentNameFromEnum(enumValue) {
+        const componentEnumReverseMap = {
+          0: 'RJ45',
+          1: 'Audio out',
+          2: 'DSP',
+          3: 'RS485',
+          4: 'Mic',
+          5: 'Audio in',
+          6: 'Relay'
+        };
+        return componentEnumReverseMap[enumValue] || '';
+      },
       // 编辑设备（填充表单数据）
       editDevice(device) {
         this.deviceForm = {
@@ -705,6 +717,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         return statusMap[testResult] || '';
       }
+      
     }
   });
 });

@@ -23,7 +23,6 @@
       <div class="flex gap-2">
         <el-button type="success" @click="startTest" :disabled="selectedDeviceIds.length === 0 || isTesting">一键测试</el-button>
         <el-button type="danger" @click="stopTest" :disabled="!isTesting">停止测试</el-button>
-        <el-button type="primary" @click="viewTestProgress">测试进度查看</el-button>
         <el-button type="warning" @click="exportTestResult">导出</el-button>
       </div>
     </div>
@@ -159,10 +158,10 @@
     <el-dialog 
       title="测试结果标定" 
       :visible.sync="showCalibrationModal" 
-      width="600px"
+      width="550px"
       :before-close="handleCloseCalibrationModal"
     >
-      <el-form :model="calibrationForm" label-width="120px">
+      <el-form :model="calibrationForm" label-width="100px">
         <!-- 测试结果 -->
         <el-form-item label="测试结果：">
           <el-radio-group v-model="calibrationForm.testResult" @change="handleTestResultChange">
@@ -172,26 +171,38 @@
         </el-form-item>
 
         <!-- 失败原因（仅失败时显示） -->
-        <el-form-item v-if="calibrationForm.testResult === 'fail'" label="失败原因：">
+        <el-form-item v-if="calibrationForm.testResult === 'fail'" label="测试报错：">
           <el-input
             type="textarea"
-            :rows="3"
+            :rows="2"
             v-model="calibrationForm.failureReason"
             placeholder="请输入测试失败的具体原因"
+            style="width: 350px;"
           ></el-input>
         </el-form-item>
 
         <!-- 标定问题元器件（仅失败时显示） -->
-        <el-form-item v-if="calibrationForm.testResult === 'fail'" label="标定问题元器件：">
-          <el-checkbox-group v-model="calibrationForm.failedComponents">
-            <el-checkbox label="RJ45" @change="handleComponentChange('RJ45')">RJ45</el-checkbox>
-            <el-checkbox label="Audio out" @change="handleComponentChange('Audio out')">Audio out</el-checkbox>
-            <el-checkbox label="DSP" @change="handleComponentChange('DSP')">DSP</el-checkbox>
-            <el-checkbox label="RS485" @change="handleComponentChange('RS485')">RS485</el-checkbox>
-            <el-checkbox label="Mic" @change="handleComponentChange('Mic')">Mic</el-checkbox>
-            <el-checkbox label="Audio in" @change="handleComponentChange('Audio in')">Audio in</el-checkbox>
-            <el-checkbox label="Relay" @change="handleComponentChange('Relay')">Relay</el-checkbox>
+        <el-form-item v-if="calibrationForm.testResult === 'fail'" label="故障器件：">
+          <el-checkbox-group v-model="calibrationForm.failedComponents" style="display: flex; flex-wrap: wrap; gap: 10px;">
+            <el-checkbox label="RJ45">RJ45</el-checkbox>
+            <el-checkbox label="Audio out">Audio out</el-checkbox>
+            <el-checkbox label="DSP">DSP</el-checkbox>
+            <el-checkbox label="RS485">RS485</el-checkbox>
+            <el-checkbox label="Mic">Mic</el-checkbox>
+            <el-checkbox label="Audio in">Audio in</el-checkbox>
+            <el-checkbox label="Relay">Relay</el-checkbox>
           </el-checkbox-group>
+        </el-form-item>
+
+         <!-- 备注（仅失败时显示） -->
+        <el-form-item v-if="calibrationForm.testResult === 'fail'" label="备注：">
+          <el-input
+            type="textarea"
+            :rows="2"
+            v-model="calibrationForm.remark"
+            placeholder="请输入测试失败的具体原因或备注"
+            style="width: 350px;"
+          ></el-input>
         </el-form-item>
       </el-form>
 

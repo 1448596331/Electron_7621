@@ -18,74 +18,150 @@ class CalibrationManager {
     }
     if (this.vue.calibrationForm === undefined) {
       this.vue.calibrationForm = {
-        testResult: 'pass',
+        testResult: 'fail', // 默认设为失败
         failureReason: '',
         failedComponents: []
       };
     }
   }
 
-  // 处理测试结果单元格点击事件
-  handleTestResultClick(device) {
-    // 只有测试进度为100%的设备才能进行标定
-    if (device.progress !== 100) {
-      this.vue.$message.warning('该设备测试未完成，无法进行标定');
-      return;
-    }
-
-    // 设置当前标定的设备
-    this.vue.calibratingDevice = device;
-    
-    // 根据当前测试结果设置默认选项
-    this.vue.calibrationForm.testResult = device.testResult === 'fail' ? 'fail' : 'pass';
-    this.vue.calibrationForm.failureReason = '';
-    this.vue.calibrationForm.failedComponents = [];
-    
-    // 显示标定弹窗
-    this.vue.showCalibrationModal = true;
+   // 处理测试结果单元格点击事件
+async handleTestResultClick(device) {
+  // 检查设备测试结果状态，只有在PASS或FAIL时才允许标定
+  if (!device.testResult || device.testResult === 'running' || device.testResult === 'pending') {
+    console.log(`设备 ${device.ip} 测试状态为 ${device.testResult}，不允许手动标定`);
+    return; // 直接返回，不弹出标定弹窗
   }
-
-  // 确认标定结果
-  async confirmCalibration() {
-    if (!this.vue.calibratingDevice) {
-      this.vue.$message.error('未找到要标定的设备');
-      return;
-    }
-
-    try {
-      // 更新测试结果到数据库
-      const result = await window.electronAPI.updateTestResult({
-        deviceId: this.vue.calibratingDevice.id,
-        testResult: this.vue.calibrationForm.testResult
-      });
-
-      if (result.success) {
-        this.vue.$message.success('测试结果标定成功');
+  
+  // 设置当前标定的设备
+  this.vue.calibratingDevice = device;
+  
+  // 根据设备测试结果设置默认值
+  let defaultTestResult = 'fail'; // 默认设为失败
+  let showFailureFields = false; // 默认不显示失败相关字段
+  
+  if (device.testResult === 'pass') {
+    defaultTestResult = 'pass'; // 如果设备状态是PASS，默认选择通过
+    showFailureFields = false; // 不显示失败相关字段
+  } else if (device.testResult === 'fail') {
+    defaultTestResult = 'fail'; // 如果设备状态是FAIL，默认选择失败
+    showFailureFields = true; // 显示失败相关字段
+  }
+  
+  // 重置标定表单
+  this.vue.calibrationForm = {
+    testResult: defaultTestResult,
+    failureReason: '',
+    failedComponents: [],
+    remark: ''
+  };
+  
+  try {
+    // 获取已标定的测试结果详情
+    const result = await window.electronAPI.getTestResultDetail(device.id);
+    if (result && result.success) {
+      const detail = result.detail;
+      
+      // 反显已标定的测试结果
+      if (detail) {
+        this.vue.calibrationForm.testResult = detail.testResult || defaultTestResult;
         
-        // 更新本地设备列表中的测试结果
-        const deviceIndex = this.vue.devices.findIndex(d => d.id === this.vue.calibratingDevice.id);
-        if (deviceIndex !== -1) {
-          this.vue.devices[deviceIndex].testResult = this.vue.calibrationForm.testResult;
-          // 强制更新视图
-          this.vue.$set(this.vue.devices, deviceIndex, { ...this.vue.devices[deviceIndex] });
+        // 只有当测试结果为失败时才反显失败相关字段
+        if (detail.testResult === 'fail') {
+          // 反显失败原因
+          this.vue.calibrationForm.failureReason = detail.failureReason || '';
+          
+          // 反显故障器件（将枚举值转换为组件名称）
+          if (detail.faultyComponents && Array.isArray(detail.faultyComponents)) {
+            this.vue.calibrationForm.failedComponents = detail.faultyComponents.map(enumValue => 
+              this.getComponentNameFromEnum(enumValue)
+            ).filter(name => name); // 过滤掉无效的枚举值
+          }
+          
+          // 反显备注（如果有的话）
+          this.vue.calibrationForm.remark = detail.remark || '';
         }
-        
-        // 关闭弹窗
-        this.closeCalibrationModal();
-      } else {
-        this.vue.$message.error(`标定失败：${result.error}`);
       }
-    } catch (error) {
-      console.error('标定测试结果失败:', error);
-      this.vue.$message.error('标定失败，请重试');
     }
+  } catch (error) {
+    console.error('获取测试结果详情失败:', error);
+    // 如果获取失败，根据设备当前状态设置默认值
+    this.vue.calibrationForm.testResult = defaultTestResult;
   }
+  
+  // 显示标定弹窗
+  this.vue.showCalibrationModal = true;
+  
+  console.log(`设备 ${device.ip} 测试状态为 ${device.testResult}，允许手动标定，默认选择：${defaultTestResult}`);
+}
+
+// 确认标定结果
+async confirmCalibration() {
+  // 修复：使用Vue数据绑定而不是DOM操作
+  const testResult = this.vue.calibrationForm.testResult;
+  let failureReason = this.vue.calibrationForm.failureReason || '';
+  let faultyComponentNames = this.vue.calibrationForm.failedComponents || [];
+  let remark = this.vue.calibrationForm.remark || '';
+  
+  // 修复：使用当前标定的设备ID
+  const deviceId = this.vue.calibratingDevice ? this.vue.calibratingDevice.id : null;
+  
+  if (!deviceId) {
+    this.vue.$message.error('未找到设备ID，无法保存标定结果');
+    return;
+  }
+  
+ try {
+    // 修复：如果测试结果为"通过"，不传递失败相关字段（传递null）
+    let finalFailureReason = failureReason;
+    let finalFaultyComponents = faultyComponentNames.map(name => 
+      this.getComponentEnumFromName(name)
+    ).filter(enumValue => enumValue !== -1);
+    let finalRemark = remark;
+    
+    if (testResult === 'pass') {
+      // 测试结果为通过时，传递null而不是空字符串
+      finalFailureReason = null;
+      finalFaultyComponents = null;
+      finalRemark = null;
+    }
+    
+    // 修复：传递一个对象参数而不是多个独立参数
+    const testResultData = {
+      deviceId,
+      testResult,
+      failureReason: finalFailureReason,
+      faultyComponents: finalFaultyComponents, // 存储枚举值数组或null
+      remark: finalRemark
+    };
+    
+    
+    // 调用IPC更新测试结果
+    const result = await window.electronAPI.updateTestResult(testResultData);
+    
+    if (result.success) {
+      this.vue.$message.success('标定结果保存成功！');
+      this.closeCalibrationModal();
+      // 刷新设备列表显示最新结果
+      if (window.refreshDeviceList) {
+        window.refreshDeviceList();
+      }
+    } else {
+      this.vue.$message.error('标定结果保存失败：' + result.error);
+    }
+  } catch (error) {
+    console.error('保存标定结果失败:', error);
+    this.vue.$message.error('保存标定结果失败：' + error.message);
+  }
+};
+    
+ 
 
   // 关闭标定弹窗
   closeCalibrationModal() {
     this.vue.calibratingDevice = null;
     this.vue.calibrationForm = {
-      testResult: 'pass',
+      testResult: 'fail', // 默认设为失败
       failureReason: '',
       failedComponents: []
     };
@@ -101,13 +177,58 @@ class CalibrationManager {
     }
   }
 
-  // 元器件选择处理
+  // 元器件选择处理 - 修复勾选问题
   handleComponentChange(component) {
-    const index = this.vue.calibrationForm.failedComponents.indexOf(component);
-    if (index > -1) {
-      this.vue.calibrationForm.failedComponents.splice(index, 1);
-    } else {
-      this.vue.calibrationForm.failedComponents.push(component);
+    // 修复：移除原有的手动处理逻辑，让el-checkbox-group的v-model自动处理
+    // 只需要记录日志用于调试
+    console.log(`元器件选择变化: ${component}, 当前选中:`, this.vue.calibrationForm.failedComponents);
+  }
+
+    // 移除CommonJS导出，让类在全局作用域中可用
+  // 这样可以通过script标签引入后直接使用
+  // 在类中添加故障器件枚举映射方法
+  getComponentEnumFromName(componentName) {
+    const componentEnumMap = {
+      'RJ45': 0,
+      'Audio out': 1,
+      'DSP': 2,
+      'RS485': 3,
+      'Mic': 4,
+      'Audio in': 5,
+      'Relay': 6
+    };
+    return componentEnumMap[componentName] !== undefined ? componentEnumMap[componentName] : -1;
+  }
+
+  // 在类中添加故障器件枚举反向映射方法
+  getComponentNameFromEnum(enumValue) {
+    const componentEnumReverseMap = {
+      0: 'RJ45',
+      1: 'Audio out',
+      2: 'DSP',
+      3: 'RS485',
+      4: 'Mic',
+      5: 'Audio in',
+      6: 'Relay'
+    };
+    return componentEnumReverseMap[enumValue] || '';
+  }
+
+  // 在初始化时加载已有的故障器件数据
+  async loadDeviceCalibrationData(deviceId) {
+    try {
+      const result = await window.electronAPI.getTestResultDetail(deviceId);
+      if (result && result.testResult === 'fail') {
+        // 将枚举值转换回组件名称
+        const componentNames = result.faultyComponents.map(enumValue => 
+          this.getComponentNameFromEnum(enumValue)
+        ).filter(name => name); // 过滤掉无效的枚举值
+        
+        this.vue.calibrationForm.failedComponents = componentNames;
+        this.vue.calibrationForm.failureReason = result.failureReason || '';
+      }
+    } catch (error) {
+      console.error('加载设备标定数据失败:', error);
     }
   }
 
@@ -120,6 +241,3 @@ class CalibrationManager {
     };
   }
 }
-
-// 移除CommonJS导出，让类在全局作用域中可用
-// 这样可以通过script标签引入后直接使用

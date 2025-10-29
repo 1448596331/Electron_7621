@@ -107,3 +107,12 @@ window.electronAPI.getLocalIP = () => {
 window.electronAPI.setLocalIP = (ipAddress) => {
   return ipcRenderer.invoke('network:setLocalIP', ipAddress);
 };
+
+// 测试结果标定相关API
+window.electronAPI.updateTestResult = (testResultData) => {
+  return ipcRenderer.invoke('device:updateTestResult', testResultData);   
+};
+
+window.electronAPI.getTestResultDetail = (deviceId) => {
+  return ipcRenderer.invoke('device:getTestResultDetail', deviceId);   // 获取测试结果详情
+};

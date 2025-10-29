@@ -5,6 +5,9 @@ const testManager = require('../modules/testManager');
 const { getSerialPorts } = require('../modules/communicator');
 const DeviceDiscovery = require('../modules/deviceDiscovery');
 const os = require('os'); // 添加os模块导入
+const sqlite3 = require('sqlite3').verbose(); // 添加sqlite3导入
+const path = require('path');
+const dbPath = path.join(__dirname, '../../testTool.db'); // 数据库文件路径
 
 // 在文件顶部引入批次模块
 const { device, batch, dict } = require('../db/db');
@@ -129,26 +132,39 @@ function register() {
     }
   }),
 
+ 
   // 更新测试结果
-  ipcMain.handle('device:updateTestResult', async (event, { deviceId, testResult }) => {
+  ipcMain.handle('device:updateTestResult', async (event, testResultData) => {
     try {
-      console.log('更新测试结果:', { deviceId, testResult });
+      const { deviceId, testResult, failureReason, faultyComponents, remark } = testResultData;
+      const result = await device.updateTestResult(deviceId, testResult, failureReason, faultyComponents, remark);
+      return { success: true, data: result };
+    } catch (error) {
+      console.error('更新测试结果失败:', error);
+      return { success: false, error: error.message };
+    }
+  });
+
+
+  // 获取测试结果详情
+  ipcMain.handle('device:getTestResultDetail', async (event, deviceId) => {
+    try {
+      console.log('获取测试结果详情:', deviceId);
       
       if (!deviceId) {
         return { success: false, error: '设备ID不能为空' };
       }
       
-      if (!testResult || (testResult !== 'pass' && testResult !== 'fail')) {
-        return { success: false, error: '测试结果必须为pass或fail' };
-      }
-      
-      const result = await device.updateTestResult(deviceId, testResult);
-      return { success: true, result };
+      const result = await device.getTestResultDetail(deviceId);
+      return { 
+        success: true, 
+        detail: result 
+      };
     } catch (error) {
-      console.error('更新测试结果失败:', error);
+      console.error('获取测试结果详情失败:', error);
       return { success: false, error: error.message };
     }
-  }),
+  });
 
   // 测试流程：开始测试
   ipcMain.handle('test:start', async (event, deviceIds) => {
@@ -400,9 +416,9 @@ function unregister() {
     'batch:getAll',
     'test:startBatch',
     'test:getFunctions',
-    'system:getNetworkInterfaces', // 添加新的IPC事件
-    'config:getLocalIP',           // 添加新的IPC事件
-    'config:setLocalIP'            // 添加新的IPC事件
+    'system:getNetworkInterfaces',
+    'config:getLocalIP',
+    'config:setLocalIP'
   ];
 
   handlers.forEach(handler => {

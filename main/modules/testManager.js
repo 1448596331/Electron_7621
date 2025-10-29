@@ -93,6 +93,7 @@ const functionTests = {
 // 默认测试顺序
 const defaultTestOrder = ['playAudio', 'MicRecord', 'stopPlay', 'audioInOn', 'Relay'];
 
+
 // 全局测试状态管理
 let isTesting = false;
 let currentTestPromises = new Set();

@@ -11,7 +11,8 @@ function init() {
       console.error('数据库初始化失败：', err.message);
     } else {
       console.log('数据库连接成功');
-      // 创建设备表
+      
+      // 先创建设备表
       db.run(`CREATE TABLE IF NOT EXISTS devices (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT,
@@ -23,14 +24,19 @@ function init() {
         batch_id INTEGER, 
         is_del INTEGER DEFAULT 0, 
         testResult TEXT,  
+        faulty_component TEXT,  
+        failure_reason TEXT,    
+        remark TEXT,         
         createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,  
-        last_test_time TIMESTAMP,  
+        last_test_time TIMESTAMP, 
         FOREIGN KEY(batch_id) REFERENCES batches(id) ON DELETE SET NULL
       )`, function(err) {
         if (err) {
           console.error('创建设备表失败:', err.message);
         } else {
           console.log('设备表创建成功');
+          // 检查并添加缺失的字段
+          checkAndAddMissingColumns(db);
         }
       });
 
@@ -57,6 +63,41 @@ function init() {
         }
       });
     }
+  });
+}
+
+// 检查并添加缺失的字段
+function checkAndAddMissingColumns(db) {
+  const columnsToCheck = [
+    { name: 'failure_reason', type: 'TEXT' },
+    { name: 'faulty_component', type: 'TEXT' },
+    { name: 'remark', type: 'TEXT' }  // 添加remark字段检查
+  ];
+  
+  // 先获取表的所有字段信息
+  db.all(`PRAGMA table_info(devices)`, (err, rows) => {
+    if (err) {
+      console.error('获取表信息失败:', err.message);
+      return;
+    }
+    
+    // 提取现有字段名
+    const existingColumns = rows.map(row => row.name);
+    
+    columnsToCheck.forEach(column => {
+      if (!existingColumns.includes(column.name)) {
+        // 字段不存在，添加字段
+        db.run(`ALTER TABLE devices ADD COLUMN ${column.name} ${column.type}`, (err) => {
+          if (err) {
+            console.error(`添加字段 ${column.name} 失败:`, err.message);
+          } else {
+            console.log(`成功添加字段: ${column.name}`);
+          }
+        });
+      } else {
+        console.log(`字段 ${column.name} 已存在`);
+      }
+    });
   });
 }
 
@@ -222,22 +263,77 @@ const device = {
     });
   },
 
-  // 更新测试结果
-  updateTestResult: (deviceId, testResult) => {
+
+  // 更新测试结果（包含故障器件、失败原因和备注）
+  updateTestResult: (deviceId, testResult, failureReason = '', faultyComponents = [], remark = '') => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
-      const sql = `UPDATE devices SET testResult = ?, last_test_time = CURRENT_TIMESTAMP WHERE id = ?`;
-      db.run(sql, [testResult, deviceId], function(err) {
+      
+      // 如果测试结果为"通过"，清空失败相关字段
+      let finalFailureReason = failureReason;
+      let finalFaultyComponents = faultyComponents;
+      let finalRemark = remark;
+      
+      if (testResult === 'pass') {
+        // 测试结果为通过时，强制设置为null
+        finalFailureReason = null;
+        finalFaultyComponents = null;
+        finalRemark = null;
+      }
+      
+       
+    // 如果finalFaultyComponents为null，直接传递null给数据库，而不是JSON.stringify(null)
+    const faultyComponentsJson = finalFaultyComponents !== null ? JSON.stringify(finalFaultyComponents) : null;
+    
+    // 修复SQL语句语法错误：添加缺失的逗号
+    const sql = `UPDATE devices SET testResult = ?, faulty_component = ?, failure_reason = ?, remark = ?, last_test_time = CURRENT_TIMESTAMP WHERE id = ?`;
+    const params = [testResult, faultyComponentsJson, finalFailureReason, finalRemark, deviceId];
+    
+    db.run(sql, params, function(err) {
+      if (err) {
+        console.error('更新测试结果失败:', err);
+        reject(err);
+      } else {
+        console.log(`设备 ${deviceId} 测试结果更新成功，影响行数: ${this.changes}`);
+        resolve(this.changes);
+      }
+      db.close();
+    });
+  });
+},
+    // 获取设备测试结果详情
+  getTestResultDetail: (deviceId) => {
+    return new Promise((resolve, reject) => {
+      const db = new sqlite3.Database(dbPath);
+      // 修复SQL语句语法错误
+      const sql = `SELECT testResult, failure_reason, faulty_component, remark FROM devices WHERE id = ?`;
+      db.get(sql, [deviceId], (err, row) => {
         if (err) {
           reject(err);
         } else {
-          resolve(this.changes);
+          if (row) {
+            // 解析故障器件JSON字符串为数组（如果为null则返回空数组）
+            const faultyComponents = row.faulty_component ? JSON.parse(row.faulty_component) : [];
+            
+            const result = {
+              testResult: row.testResult,
+              failureReason: row.failure_reason || '', // 如果为null则返回空字符串
+              faultyComponents: faultyComponents,
+              remark: row.remark || '' // 如果为null则返回空字符串
+            };
+            resolve(result);
+          } else {
+            resolve(null);
+          }
         }
         db.close();
       });
     });
   },
+    
 
+
+  
   // 删除设备（软删除）
   deleteDevice: (deviceId) => {
     return new Promise((resolve, reject) => {
