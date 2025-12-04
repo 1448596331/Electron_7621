@@ -41,7 +41,7 @@
         <el-table-column prop="id" label="ID" width="80"></el-table-column>
         <el-table-column prop="ip" label="IP地址" width="150"></el-table-column>
         <el-table-column prop="port" label="端口" width="100"></el-table-column>
-        <el-table-column prop="device_code" label="设备编码" width="auto">
+        <el-table-column prop="device_code" label="设备编码" width="170">
           <template slot-scope="scope">
             <span>{{ scope.row.device_code || '' }}</span>
           </template>
@@ -53,7 +53,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="测试进度" width="120">
+        <el-table-column label="测试进度" width="130">
           <template slot-scope="scope">
             <el-progress 
               :percentage="scope.row.progress || 0" 
@@ -75,16 +75,44 @@
             <span v-else>未测试</span>
           </template>
         </el-table-column>
-        <el-table-column prop="batch" label="所属批次" width="auto"></el-table-column>
+        <el-table-column prop="batch" label="所属批次" width="165"></el-table-column>
         <el-table-column prop="last_test_time" label="测试时间" width="180">
           <template slot-scope="scope">
             <span>{{ scope.row.last_test_time ? new Date(scope.row.last_test_time).toLocaleString() : '' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right" align="center">
+       
+        
+
+        
+        <!-- 修改后 -->
+        <el-table-column label="操作" width="180" align="center">
+          <template slot="header">
+            <div style="text-align: center;">操作</div>
+          </template>
           <template slot-scope="scope">
-            <el-button type="primary" size="small" @click="editDevice(scope.row)" style="margin-right: 5px;">编辑</el-button>
-            <el-button type="danger" size="small" @click="deleteDevice(scope.row.id)">删除</el-button>
+            <div style="display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%;">
+              <el-tooltip content="一键测试" placement="top">
+                <el-button type="success" circle @click="startSingleDeviceTest(scope.row)" style="padding: 6px; margin: 0;">
+                  <i class="el-icon-video-camera"></i>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip content="停止测试" placement="top">
+                <el-button type="warning" circle @click="stopSingleDeviceTest(scope.row)" style="padding: 6px; margin: 0;">
+                  <i class="el-icon-video-pause"></i>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip content="编辑" placement="top">
+                <el-button type="primary" circle @click="editDevice(scope.row)" style="padding: 6px; margin: 0;">
+                  <i class="el-icon-edit"></i>
+                </el-button>
+              </el-tooltip>
+              <el-tooltip content="删除" placement="top">
+                <el-button type="danger" circle @click="deleteDevice(scope.row.id)" style="padding: 6px; margin: 0;">
+                  <i class="el-icon-delete"></i>
+                </el-button>
+              </el-tooltip>
+            </div>
           </template>
         </el-table-column>
       </el-table>

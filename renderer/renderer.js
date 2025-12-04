@@ -468,12 +468,7 @@ document.addEventListener('DOMContentLoaded', () => {
       handleCustomIPInput() {
         this.localIPForm.selectedInterface = null;
       },
-      
-
-      
-
-      
-      // 保存本机IP配置
+// 保存本机IP配置
       async saveLocalIPConfig() {
         if (!this.localIPForm.selectedInterface) {
           this.$message.error('请选择网络接口');
@@ -770,6 +765,46 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       },
       
+      // 停止测试
+      async stopTest() {
+        try {
+          await window.electronAPI.stopTest();
+          this.isTesting = false;
+          this.$message.info('测试已停止');
+        } catch (error) {
+          console.error('停止测试失败:', error);
+          this.$message.error('停止测试失败');
+        }
+      },
+
+    
+      // 单设备一键测试
+      async startSingleDeviceTest(device) {
+        try {
+          this.isTesting = true;
+          await window.electronAPI.startTest([device.id]); // 调用现有的测试API，传入包含单个设备ID的数组
+          this.$message.info(`设备 ${device.ip}:${device.port} 测试已开始`);
+        } catch (error) {
+          console.error('单设备测试失败:', error);
+          this.$message.error(`设备测试失败：${error.message}`);
+          this.isTesting = false;
+        }
+      },
+      
+      // 单设备停止测试
+      async stopSingleDeviceTest(device) {
+        try {
+          // 注意：如果后端支持针对特定设备停止测试，可以传入设备ID
+          // 这里暂时使用现有的停止测试API，它会停止所有设备的测试
+          await window.electronAPI.stopTest();
+          this.isTesting = false;
+          this.$message.info(`设备 ${device.ip}:${device.port} 测试已停止`);
+        } catch (error) {
+          console.error('停止单设备测试失败:', error);
+          this.$message.error(`停止设备测试失败：${error.message}`);
+        }
+      },
+
       // 停止测试
       async stopTest() {
         try {
