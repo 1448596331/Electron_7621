@@ -29,6 +29,7 @@ function init() {
         remark TEXT,         
         createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,  
         last_test_time TIMESTAMP, 
+        progress INTEGER DEFAULT 0,
         FOREIGN KEY(batch_id) REFERENCES batches(id) ON DELETE SET NULL
       )`, function(err) {
         if (err) {
@@ -70,8 +71,9 @@ function init() {
 function checkAndAddMissingColumns(db) {
   const columnsToCheck = [
     { name: 'failure_reason', type: 'TEXT' },
-    { name: 'faulty_component', type: 'TEXT' },
-    { name: 'remark', type: 'TEXT' }  // 添加remark字段检查
+    { name: 'remark', type: 'TEXT' },
+    { name: 'progress', type: 'INTEGER DEFAULT 0' },
+    { name: 'last_test_time', type: 'TIMESTAMP' }
   ];
   
   // 先获取表的所有字段信息
@@ -157,7 +159,7 @@ const device = {
   add: (deviceInfo) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
-      const sql = `INSERT INTO devices (name, ip, port, device_code, tcpStatus, serialStatus, batch_id,createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+      const sql = `INSERT INTO devices (name, ip, port, device_code, tcpStatus, serialStatus, batch_id, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
       db.run(sql, [
         deviceInfo.name || null,
         deviceInfo.ip,
@@ -212,13 +214,14 @@ const device = {
   updateDevice: (deviceInfo) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
-      const sql = `UPDATE devices SET name = ?, ip = ?, port = ?, device_code = ?, batch_id = ? WHERE id = ?`;
+      const sql = `UPDATE devices SET name = ?, ip = ?, port = ?, device_code = ?, batch_id = ?, progress = ? WHERE id = ?`;
       db.run(sql, [
         deviceInfo.name || null,
         deviceInfo.ip,
         deviceInfo.port,
         deviceInfo.device_code || null,
         deviceInfo.batch_id || null,
+        deviceInfo.progress || 0,
         deviceInfo.id
       ], function(err) {
         if (err) {
@@ -263,11 +266,29 @@ const device = {
     });
   },
 
-
-  // 更新测试结果（包含故障器件、失败原因和备注）
-  updateTestResult: (deviceId, testResult, failureReason = '', faultyComponents = [], remark = '') => {
+  // 更新测试进度
+  updateProgress: (deviceId, progress) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
+      const sql = `UPDATE devices SET progress = ? WHERE id = ?`;
+      db.run(sql, [progress, deviceId], function(err) {
+        if (err) {
+          console.error('更新测试进度失败:', err);
+          reject(err);
+        } else {
+          resolve(this.changes);
+        }
+        db.close();
+      });
+    });
+  },
+
+  // 更新测试结果（包含故障器件、失败原因和备注）
+  updateTestResult: (deviceId, testResult, failureReason = '', faultyComponents = [], remark = '', progress = 100) => {
+    return new Promise((resolve, reject) => {
+      const db = new sqlite3.Database(dbPath);
+      
+      console.log('更新测试结果参数:', { deviceId, testResult, progress });
       
       // 如果测试结果为"通过"，清空失败相关字段
       let finalFailureReason = failureReason;
@@ -281,27 +302,35 @@ const device = {
         finalRemark = null;
       }
       
-       
-    // 如果finalFaultyComponents为null，直接传递null给数据库，而不是JSON.stringify(null)
-    const faultyComponentsJson = finalFaultyComponents !== null ? JSON.stringify(finalFaultyComponents) : null;
-    
-    // 修复SQL语句语法错误：添加缺失的逗号
-    const sql = `UPDATE devices SET testResult = ?, faulty_component = ?, failure_reason = ?, remark = ?, last_test_time = CURRENT_TIMESTAMP WHERE id = ?`;
-    const params = [testResult, faultyComponentsJson, finalFailureReason, finalRemark, deviceId];
-    
-    db.run(sql, params, function(err) {
-      if (err) {
-        console.error('更新测试结果失败:', err);
-        reject(err);
-      } else {
-        console.log(`设备 ${deviceId} 测试结果更新成功，影响行数: ${this.changes}`);
-        resolve(this.changes);
-      }
-      db.close();
+      // 如果finalFaultyComponents为null，直接传递null给数据库
+      const faultyComponentsJson = finalFaultyComponents !== null ? JSON.stringify(finalFaultyComponents) : null;
+      
+      // 修复：添加faulty_component字段的更新
+      const sql = `UPDATE devices SET testResult = ?, failure_reason = ?, faulty_component = ?, remark = ?, progress = ?, last_test_time = CURRENT_TIMESTAMP WHERE id = ?`;
+      
+      // 修复：添加faultyComponentsJson参数
+      const params = [testResult, finalFailureReason, faultyComponentsJson, finalRemark, progress, deviceId];
+      
+      console.log('执行SQL:', sql);
+      console.log('参数:', params);
+      
+      db.run(sql, params, function(err) {
+        if (err) {
+          console.error('更新测试结果失败:', err);
+          reject(err);
+        } else {
+          console.log(`设备 ${deviceId} 测试结果更新成功，影响行数: ${this.changes}`);
+          if (this.changes === 0) {
+            console.warn(`警告：设备 ${deviceId} 可能不存在或未更新`);
+          }
+          resolve(this.changes);
+        }
+        db.close();
+      });
     });
-  });
-},
-    // 获取设备测试结果详情
+  },
+
+  // 获取设备测试结果详情
   getTestResultDetail: (deviceId) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
@@ -330,10 +359,7 @@ const device = {
       });
     });
   },
-    
 
-
-  
   // 删除设备（软删除）
   deleteDevice: (deviceId) => {
     return new Promise((resolve, reject) => {

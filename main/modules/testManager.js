@@ -9,9 +9,47 @@ const HttpServer = require('./httpServer');
 const configManager = require('./configManager');
 const audioPlayer = require('./audioPlayer'); // 引入音频播放管理器
 
-
 // 全局变量
 let httpServer = null;
+
+// 常见错误码映射表
+// 在errorCodeMap定义后添加这两个函数
+const errorCodeMap = {
+  '01 F22': '设备正在播放中，触发失败',
+  '01 F23': '音频文件查询不存在',
+  '01 F27': '上传文件格式不符合要求，只支持MP3文件',
+  '01 F28': '设备下载文件失败',
+  '01 F35': '恢复出厂设置失败',
+  '01 F2': '长度不正确',
+  '01 F4': '不支持的操作',
+  '01 F71': 'TCP连接超时',
+  '01 F65': '音频文件上传V2上传失败',
+  '01 F61': '设备麦克风录音采集失败'
+};
+
+// 添加formatErrorMessage函数定义
+function formatErrorMessage(stepName, errorInfo) {
+  return `${stepName}，${errorInfo}`;
+}
+
+// 添加identifyErrorCode函数定义
+function identifyErrorCode(errorMessage) {
+  if (!errorMessage) return '未知错误';
+  
+  // 遍历errorCodeMap检查是否包含错误码
+  for (const [code, description] of Object.entries(errorCodeMap)) {
+    if (errorMessage.includes(code)) {
+      return description;
+    }
+  }
+  
+  // 特殊处理超时错误
+  if (errorMessage.includes('超时')) {
+    return errorMessage;
+  }
+  
+  return errorMessage;
+}
 
 // 功能测试配置
 const functionTests = {
@@ -68,7 +106,7 @@ const functionTests = {
     intervalAfter: 2000,
     customFunction: true  // 添加自定义函数标志
   },
-    Relay: {
+  Relay: {
     id: 'Relay',
     name: '继电器控制',
     description: '发送继电器控制指令',
@@ -92,7 +130,6 @@ const functionTests = {
 
 // 默认测试顺序
 const defaultTestOrder = ['playAudio', 'MicRecord', 'stopPlay', 'audioInOn', 'Relay'];
-
 
 // 全局测试状态管理
 let isTesting = false;
@@ -130,7 +167,7 @@ async function initializeHttpServer() {
   } catch (error) {
     logger.error('HTTP服务器初始化失败:', error);
     throw error;
-}
+  }
 }
 
 /**
@@ -162,14 +199,12 @@ function generateVolumeCommand(volumeLevel) {
   return `AA 04 01 03 ${volumeHex} BB EF`;
 }
 
-
 /**
  * 生成调节继电器指令
  */
 function generateRelayCommand(relayLevel) {
   const relayHex = relayLevel.toString(16).padStart(2, '0').toUpperCase(); // 转为两位十六进制
   return `AA 05 01 16 1 ${relayHex} BB EF`;
- 
 }
 
 /**
@@ -202,6 +237,40 @@ function shouldStopTest() {
   return stopRequested;
 }
 
+/**
+ * 识别错误码并返回对应的错误信息
+ * @param {string} response - 设备返回的响应
+ * @returns {string} 解析后的错误信息
+ */
+function identifyErrorCode(response) {
+  if (!response) return '无响应';
+  
+  // 遍历错误码映射表
+  for (const [code, description] of Object.entries(errorCodeMap)) {
+    if (response.includes(code)) {
+      return `${code}: ${description}`;
+    }
+  }
+  
+  // 如果响应中包含01 F开头的内容，可能是未知错误码
+  const errorCodeMatch = response.match(/01 F[0-9A-F]+/);
+  if (errorCodeMatch) {
+    return `${errorCodeMatch[0]}: 未知错误`;
+  }
+  
+  // 如果响应不匹配预期格式，返回原始响应
+  return response;
+}
+
+/**
+ * 格式化错误信息为 {测试步骤名称}，{错误信息} 格式
+ * @param {string} stepName - 测试步骤名称
+ * @param {string} errorInfo - 错误信息（已解析错误码）
+ * @returns {string} 格式化后的错误信息
+ */
+function formatErrorMessage(stepName, errorInfo) {
+  return `${stepName}，${errorInfo}`;
+}
 
 /**
  * 执行音频播放并在播放过程中调节音量
@@ -214,91 +283,125 @@ async function executePlayAudioWithVolumeAdjust(device, functionConfig) {
   // 1. 发送播放音频指令
   logger.info(`发送播放音频指令: ${functionConfig.hexCommand}`);
   
-  const playResponse = await communicator.sendHexCommand(
-    device.ip, 
-    device.port, 
-    functionConfig.hexCommand,
-    5000
-  );
-  
-  if (playResponse && playResponse.length > 0) {
-    logger.info(`设备 ${device.ip} 播放音频响应: ${playResponse}`);
-  }
-  
-  stepResults.push({
-    step: 0,
-    action: '播放音频',
-    command: functionConfig.hexCommand,
-    response: playResponse || '无响应',
-    success: true
-  });
-  
-  // 2. 等待后开始音量调节
-  logger.info(`等待${functionConfig.playWaitTime}ms后开始音量调节...`);
-  await delayWithStopCheck(functionConfig.playWaitTime);
-  
-  // 3. 执行音量调节序列
-  for (let i = 0; i < functionConfig.volumeSequence.length; i++) {
-    if (shouldStopTest()) {
-      throw new Error('测试已取消');
+  try {
+    const playResponse = await communicator.sendHexCommand(
+      device.ip, 
+      device.port, 
+      functionConfig.hexCommand,
+      5000
+    );
+    
+    if (playResponse && playResponse.length > 0) {
+      logger.info(`设备 ${device.ip} 播放音频响应: ${playResponse}`);
     }
     
-    const volumeLevel = functionConfig.volumeSequence[i];
-    const stepNumber = i + 1;
+    stepResults.push({
+      step: 0,
+      action: '播放音频',
+      command: functionConfig.hexCommand,
+      response: playResponse || '无响应',
+      success: true,
+      stepName: '播放音频'
+    });
     
-    logger.info(`执行第${stepNumber}步音量调节: 音量${volumeLevel}`);
+    // 2. 等待后开始音量调节
+    logger.info(`等待${functionConfig.playWaitTime}ms后开始音量调节...`);
+    await delayWithStopCheck(functionConfig.playWaitTime);
     
-    const hexCommand = generateVolumeCommand(volumeLevel);
-    
-    try {
-      const response = await communicator.sendHexCommand(
-        device.ip, 
-        device.port, 
-        hexCommand,
-        5000
-      );
-      
-      logger.info(`设备 ${device.ip} 第${stepNumber}步音量调节完成: ${hexCommand}`);
-      
-      if (response && response.length > 0) {
-        logger.info(`设备 ${device.ip} 收到响应: ${response}`);
+    // 3. 执行音量调节序列
+    for (let i = 0; i < functionConfig.volumeSequence.length; i++) {
+      if (shouldStopTest()) {
+        throw new Error('测试已取消');
       }
       
-      stepResults.push({
-        step: stepNumber,
-        action: `调节音量至${volumeLevel}`,
-        command: hexCommand,
-        response: response || '无响应',
-        success: true
-      });
+      const volumeLevel = functionConfig.volumeSequence[i];
+      const stepNumber = i + 1;
       
-      // 如果不是最后一步，等待间隔
-      if (i < functionConfig.volumeSequence.length - 1) {
-        logger.info(`等待${functionConfig.stepInterval}ms后执行下一步...`);
-        await delayWithStopCheck(functionConfig.stepInterval);
+      logger.info(`执行第${stepNumber}步音量调节: 音量${volumeLevel}`);
+      
+      const hexCommand = generateVolumeCommand(volumeLevel);
+      
+      try {
+        const response = await communicator.sendHexCommand(
+          device.ip, 
+          device.port, 
+          hexCommand,
+          5000
+        );
+        
+        logger.info(`设备 ${device.ip} 第${stepNumber}步音量调节完成: ${hexCommand}`);
+        
+        if (response && response.length > 0) {
+          logger.info(`设备 ${device.ip} 收到响应: ${response}`);
+        }
+        
+        stepResults.push({
+          step: stepNumber,
+          action: `调节音量至${volumeLevel}`,
+          command: hexCommand,
+          response: response || '无响应',
+          success: true,
+          stepName: `音量调节${volumeLevel}`
+        });
+        
+        // 如果不是最后一步，等待间隔
+        if (i < functionConfig.volumeSequence.length - 1) {
+          logger.info(`等待${functionConfig.stepInterval}ms后执行下一步...`);
+          await delayWithStopCheck(functionConfig.stepInterval);
+        }
+        
+      } catch (error) {
+        logger.error(`第${stepNumber}步音量调节失败: ${error.message}`);
+        
+        const errorInfo = identifyErrorCode(error.message);
+        const formattedError = formatErrorMessage(`音量调节至${volumeLevel}`, errorInfo);
+        
+        stepResults.push({
+          step: stepNumber,
+          action: `调节音量至${volumeLevel}`,
+          command: hexCommand,
+          response: formattedError,
+          success: false,
+          stepName: `音量调节${volumeLevel}`
+        });
+        
+        throw new Error(formattedError);
       }
-      
-    } catch (error) {
-      logger.error(`第${stepNumber}步音量调节失败: ${error.message}`);
-      stepResults.push({
-        step: stepNumber,
-        action: `调节音量至${volumeLevel}`,
-        command: hexCommand,
-        response: error.message,
-        success: false
-      });
-      throw error;
     }
+    
+    logger.info(`音频播放和音量调节完成: ${functionConfig.volumeSequence.join('->')}`);
+    
+    return {
+      success: true,
+      command: '音频播放和音量调节序列',
+      response: `完成音频播放和音量调节: ${functionConfig.volumeSequence.join('->')}`,
+      stepResults: stepResults,
+      functionName: functionConfig.name
+    };
+    
+  } catch (error) {
+    logger.error(`音频播放和音量调节失败: ${error.message}`);
+    
+    // 如果还没有记录任何失败步骤，添加一个
+    if (stepResults.length === 0) {
+      stepResults.push({
+        step: 0,
+        action: '播放音频',
+        command: functionConfig.hexCommand,
+        response: formatErrorMessage('播放音频', identifyErrorCode(error.message)),
+        success: false,
+        stepName: '播放音频'
+      });
+    }
+    
+    return {
+      success: false,
+      command: '音频播放和音量调节序列',
+      response: error.message,
+      stepResults: stepResults,
+      functionName: functionConfig.name
+    };
   }
-  
-  logger.info(`音频播放和音量调节完成: ${functionConfig.volumeSequence.join('->')}`);
-  
-  return {
-    success: true,
-    command: '音频播放和音量调节序列',
-    response: `完成音频播放和音量调节: ${functionConfig.volumeSequence.join('->')}`,
-    stepResults: stepResults
-  };
 }
 
 /**
@@ -333,11 +436,14 @@ async function audioInPlayRecord(device, functionConfig) {
       command: audioInCommand,
       response: audioInResponse || '无响应',
       success: responseMatch,
-      expected: expectedResponse
+      expected: expectedResponse,
+      stepName: '开启audio in'
     });
     
     if (!responseMatch) {
-      throw new Error(`audio in打开指令响应不匹配，期望: ${expectedResponse}，实际: ${audioInResponse}`);
+      const errorInfo = identifyErrorCode(audioInResponse);
+      const formattedError = formatErrorMessage('开启audio in', errorInfo);
+      throw new Error(formattedError);
     }
     
     logger.info('audio in打开指令验证成功，等待2秒后播放录音文件...');
@@ -358,7 +464,8 @@ async function audioInPlayRecord(device, functionConfig) {
       action: '播放录音文件',
       command: '播放音频文件',
       response: `成功播放: ${path.basename(latestRecordFile)}`,
-      success: true
+      success: true,
+      stepName: '播放录音文件'
     });
     
     logger.info('录音文件播放完成，等待2秒后发送audio in关闭指令...');
@@ -386,7 +493,8 @@ async function audioInPlayRecord(device, functionConfig) {
       command: audioInOffCommand,
       response: audioInOffResponse || '无响应',
       success: offResponseMatch,
-      expected: expectedResponse
+      expected: expectedResponse,
+      stepName: '关闭audio in'
     });
     
     if (!offResponseMatch) {
@@ -406,7 +514,8 @@ async function audioInPlayRecord(device, functionConfig) {
       action: '清空录音文件',
       command: '删除录音目录中的音频文件',
       response: `删除 ${clearResult.deleted || 0} 个文件`,
-      success: clearResult.success
+      success: clearResult.success,
+      stepName: '清空录音文件'
     });
     
     if (!clearResult.success) {
@@ -419,11 +528,13 @@ async function audioInPlayRecord(device, functionConfig) {
       success: true,
       command: 'audio in完整流程',
       response: '测试完成',
-      stepResults: stepResults
+      stepResults: stepResults,
+      functionName: functionConfig.name
     };
     
   } catch (error) {
     logger.error('audio in完整流程测试失败:', error);
+    
     // 记录失败步骤
     if (stepResults.length === 0) {
       stepResults.push({
@@ -431,20 +542,24 @@ async function audioInPlayRecord(device, functionConfig) {
         action: '发送audio in打开指令',
         command: 'AA 05 01 22 lineen 1 BB EF',
         response: error.message,
-        success: false
+        success: false,
+        stepName: '开启audio in'
       });
     }
     
     return {
-      success: false,
+success: false,
       command: 'audio in完整流程测试',
       response: error.message,
-      stepResults: stepResults
+      stepResults: stepResults,
+      functionName: functionConfig.name
     };
   }
 }
 
-
+/**
+ * 执行继电器控制测试
+ */
 async function executeRelayControl(device, functionConfig) {
   logger.info(`开始继电器控制 - 设备: ${device.ip}`);
   const stepResults = [];
@@ -453,7 +568,6 @@ async function executeRelayControl(device, functionConfig) {
   for (let i = 0; i < functionConfig.relaySequence.length; i++) {
     const relayState = functionConfig.relaySequence[i];
     const stepNumber = i + 1;
-    
     logger.info(`执行第${stepNumber}步继电器控制: 状态${relayState}`);
     
     const hexCommand = generateRelayCommand(relayState);
@@ -473,7 +587,8 @@ async function executeRelayControl(device, functionConfig) {
         action: `控制继电器至${relayState}`,
         command: hexCommand,
         response: relayResponse || '无响应',
-        success: true
+        success: true,
+        stepName: `继电器控制${relayState}`
       });
       
       // 如果不是最后一步，等待间隔
@@ -484,14 +599,20 @@ async function executeRelayControl(device, functionConfig) {
       
     } catch (error) {
       logger.error(`第${stepNumber}步继电器控制失败: ${error.message}`);
+      
+      const errorInfo = identifyErrorCode(error.message);
+      const formattedError = formatErrorMessage(`继电器控制${relayState}`, errorInfo);
+      
       stepResults.push({
         step: stepNumber,
         action: `控制继电器至${relayState}`,
         command: hexCommand,
-        response: error.message,
-        success: false
+        response: formattedError,
+        success: false,
+        stepName: `继电器控制${relayState}`
       });
-      throw error;
+      
+      throw new Error(formattedError);
     }
   }
 
@@ -501,19 +622,15 @@ async function executeRelayControl(device, functionConfig) {
     success: true,
     command: '继电器控制序列',
     response: `完成继电器控制: ${functionConfig.relaySequence.join('->')}`,
-    stepResults: stepResults
+    stepResults: stepResults,
+    functionName: functionConfig.name
   };
 }
-
-
-
-
-
-
 
 /**
  * 执行单个功能测试
  */
+// 修复executeFunctionTest函数中的错误处理
 async function executeFunctionTest(device, functionConfig) {
   logger.info(`执行功能测试: ${functionConfig.name} - 设备: ${device.ip}:${device.port}`);
   
@@ -526,7 +643,8 @@ async function executeFunctionTest(device, functionConfig) {
       logger.info('HTTP服务器已启动，准备接收录音文件上传');
     } catch (error) {
       logger.error('录音采集功能需要HTTP服务器，但启动失败:', error);
-      throw new Error(`录音采集功能初始化失败: ${error.message}`);
+      const formattedError = formatErrorMessage('初始化HTTP服务器', 'HTTP服务器启动失败');
+      throw new Error(formattedError);
     }
   }
   
@@ -553,7 +671,8 @@ async function executeFunctionTest(device, functionConfig) {
   
   // 检查指令是否为空
   if (!hexCommand) {
-    throw new Error(`功能 ${functionConfig.name} 的指令为空，无法执行`);
+    const formattedError = formatErrorMessage(functionConfig.name, '指令为空，无法执行');
+    throw new Error(formattedError);
   }
 
   const response = await communicator.sendHexCommand(
@@ -572,7 +691,11 @@ async function executeFunctionTest(device, functionConfig) {
   // 检查预期响应
   if (functionConfig.expectedResponse) {
     if (response !== functionConfig.expectedResponse) {
-      throw new Error(`响应不匹配，期望: ${functionConfig.expectedResponse}，实际: ${response}`);
+      // 识别错误码
+      const errorInfo = identifyErrorCode(response || '无响应');
+      const formattedError = formatErrorMessage(functionConfig.name, errorInfo);
+      
+      throw new Error(formattedError);
     }
   }
   
@@ -590,7 +713,8 @@ async function executeFunctionTest(device, functionConfig) {
     success: true,
     command: hexCommand,
     response: response || '无响应',
-    uploadInfo: uploadInfo
+    uploadInfo: uploadInfo,
+    functionName: functionConfig.name
   };
 }
 
@@ -604,20 +728,6 @@ async function runDeviceTest(device, testOrder = defaultTestOrder, mainWindow) {
     devicePort: device.port,
     mainWindowValid: !!(mainWindow && !mainWindow.isDestroyed())
   });
-  
-  if (shouldStopTest()) {
-    logger.info(`设备 ${device.ip} 测试已取消（停止请求）`);
-    return {
-      deviceId: device.id,
-      deviceIp: device.ip,
-      progress: 0,
-      status: 'cancelled',
-      functionResults: [],
-      startTime: new Date(),
-      endTime: new Date(),
-      message: '测试已取消'
-    };
-  }
 
   const testResults = {
     deviceId: device.id,
@@ -643,25 +753,21 @@ async function runDeviceTest(device, testOrder = defaultTestOrder, mainWindow) {
     
     const isConnected = await communicator.checkTcp(device.ip, device.port);
     if (!isConnected) {
-      throw new Error(`设备 ${device.ip}:${device.port} TCP连接失败`);
+      const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
+      throw new Error(errorMessage);
     }
 
-    // TCP连接验证后发送进度更新
+    // TCP连接验证后更新进度
     currentStep++;
     testResults.progress = Math.round(currentStep * stepProgress);
     
-    console.log(`设备${device.ip} - TCP连接验证完成，进度更新为${testResults.progress}%，准备发送进度事件`);
-    
+    // 发送进度到前端
     if (mainWindow && !mainWindow.isDestroyed()) {
-      console.log(`设备${device.ip} - mainWindow有效，正在发送test:deviceProgress事件`);
       mainWindow.webContents.send('test:deviceProgress', {
         ...testResults,
         message: 'TCP连接验证通过',
         currentFunction: 'TCP连接验证'
       });
-      console.log(`设备${device.ip} - 进度事件发送完成`);
-    } else {
-      console.warn(`设备${device.ip} - 无法发送进度事件：mainWindow无效或已销毁`);
     }
 
     // 2. 依次执行功能测试
@@ -677,8 +783,8 @@ async function runDeviceTest(device, testOrder = defaultTestOrder, mainWindow) {
         logger.warn(`未知功能: ${functionName}，跳过`);
         continue;
       }
-
-      // 功能间隔等待（在前一个功能完成后）
+    
+      // 功能间隔等待
       if (i > 0) {
         const previousFunctionName = testOrder[i - 1];
         const previousFunctionConfig = functionTests[previousFunctionName];
@@ -702,65 +808,155 @@ async function runDeviceTest(device, testOrder = defaultTestOrder, mainWindow) {
           }
         }
       }
-
-      // 执行功能测试
-      logger.info(`开始执行功能测试: ${functionConfig.name}`);
-      const functionResult = await executeFunctionTest(device, functionConfig);
-      testResults.functionResults.push({
-        functionName: functionConfig.name,
-        ...functionResult
-      });
-
-      // 功能测试完成后发送进度更新
-      currentStep++;
-      testResults.progress = Math.round(currentStep * stepProgress);
-      
-      console.log(`设备${device.ip} - ${functionConfig.name}完成，进度更新为${testResults.progress}%，准备发送进度事件`);
-      
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        console.log(`设备${device.ip} - mainWindow有效，正在发送test:deviceProgress事件`);
-        mainWindow.webContents.send('test:deviceProgress', {
-          ...testResults,
-          message: `${functionConfig.name}测试完成`,
-          currentFunction: functionConfig.name
-        });
-        console.log(`设备${device.ip} - 进度事件发送完成`);
-      } else {
-        console.warn(`设备${device.ip} - 无法发送进度事件：mainWindow无效或已销毁`);
+    
+      try {
+        // 执行功能测试
+        const functionResult = await executeFunctionTest(device, functionConfig);
+        
+        // 确保functionResult包含functionName
+        if (!functionResult.functionName) {
+          functionResult.functionName = functionConfig.name;
+        }
+        
+        testResults.functionResults.push(functionResult);
+        
+        // 更新进度
+        currentStep++;
+        testResults.progress = Math.round(currentStep * stepProgress);
+        
+        // 发送进度到前端
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          const message = functionResult.success ? 
+            `${functionConfig.name}通过` : 
+            `${functionConfig.name}失败`;
+          
+          mainWindow.webContents.send('test:deviceProgress', {
+            ...testResults,
+            message: message,
+            currentFunction: functionConfig.name
+          });
+        }
+      } catch (error) {
+        // 处理功能测试失败，记录详细的错误信息
+        logger.error(`功能测试 ${functionConfig.name} 失败:`, error.message);
+        
+        // 创建失败结果对象
+        const failedResult = {
+          success: false,
+          command: functionConfig.hexCommand || '动态生成指令',
+          response: error.message,
+          errorMessage: error.message,
+          functionName: functionConfig.name,
+          stepName: functionConfig.name
+        };
+        
+        testResults.functionResults.push(failedResult);
+        
+        // 更新进度
+        currentStep++;
+        testResults.progress = Math.round(currentStep * stepProgress);
+        
+        // 发送失败进度到前端
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('test:deviceProgress', {
+            ...testResults,
+            message: error.message, // 已经格式化的错误信息
+            currentFunction: functionConfig.name
+          });
+        }
+        
+        // 测试失败后立即停止执行后续测试
+        throw error;
       }
     }
-
-    // 3. 测试完成
-    testResults.status = 'success';
-    testResults.progress = 100;
+    
+    // 3. 所有测试完成，设置最终状态
+    testResults.status = 'completed';
+    testResults.progress = 100; // 确保进度为100%
     testResults.endTime = new Date();
-    testResults.message = '所有功能测试完成';
-
-    logger.info(`设备 ${device.ip} 测试完成，共测试 ${testOrder.length} 个功能`);
-
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('test:deviceProgress', testResults);
-    }
-
-    return testResults;
-
-  } catch (error) {
-    if (error.message === '测试已取消') {
-      testResults.status = 'cancelled';
-      testResults.message = '测试已取消';
-    } else {
-      testResults.status = 'error';
-      testResults.message = error.message;
+    
+    // 收集故障信息 - 使用格式化函数生成标准格式
+    const failedFunctions = testResults.functionResults.filter(result => !result.success);
+    
+    // 生成标准格式的错误信息：{测试步骤名称}，{设备返回的失败原因}
+    const failureReasons = failedFunctions.map(f => {
+      // 如果错误信息已经是标准格式，直接使用
+      if (f.response && f.response.includes('，') && !f.response.includes('响应不匹配')) {
+        return f.response;
+      }
+      // 否则，使用functionName和错误信息生成标准格式
+      const stepName = f.functionName || f.stepName || '未知步骤';
+      const errorInfo = f.errorMessage || f.response || '未知错误';
+      return formatErrorMessage(stepName, errorInfo);
+    }).join('; ');
+    
+    const faultyComponents = [...new Set(failedFunctions.flatMap(f => f.faultyComponents || []))];
+    
+    // 测试完成时更新测试结果和进度到数据库
+    try {
+      const testResultStatus = failedFunctions.length > 0 ? 'fail' : 'pass';
+      console.log('准备更新数据库，设备ID:', device.id, '结果:', testResultStatus, '进度:', testResults.progress);
+      
+      // 确保调用updateTestResult方法
+      const dbResult = await db.device.updateTestResult(
+        device.id,
+        testResultStatus,
+        failureReasons,
+        faultyComponents,
+        '',
+        testResults.progress
+      );
+      
+      console.log(`数据库更新结果:`, dbResult);
+      
+      // 发送测试完成事件到前端
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('test:deviceComplete', {
+          ...testResults,
+          failureReasons: failureReasons,
+          faultyComponents: faultyComponents,
+          testResult: testResultStatus
+        });
+      }
+    } catch (dbError) {
+      console.error(`设备${device.id} - 保存测试结果到数据库失败:`, dbError);
     }
     
+    return testResults;
+    
+  } catch (error) {
+    // 错误处理
+    testResults.status = 'failed';
     testResults.endTime = new Date();
-
-    logger.info(`设备 ${device.ip} 测试结束：${testResults.message}`);
-
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('test:deviceProgress', testResults);
+    testResults.error = error.message;
+    
+    // 收集所有失败信息
+    const failedFunctions = testResults.functionResults.filter(result => !result.success);
+    const failureReasons = failedFunctions.map(f => f.response || f.errorMessage).join('; ');
+    
+    // 测试失败时更新测试结果和进度到数据库
+    try {
+      console.log('测试失败，更新数据库，设备ID:', device.id, '进度:', testResults.progress);
+      
+      await db.device.updateTestResult(
+        device.id,
+        'fail',
+        failureReasons || error.message,
+        [],
+        '',
+        testResults.progress
+      );
+      
+      console.log(`设备${device.id} - 失败测试结果已保存到数据库`);
+    } catch (dbError) {
+      console.error(`设备${device.id} - 保存失败测试结果到数据库失败:`, dbError);
     }
-
+    
+    // 发送错误信息到前端
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('test:deviceComplete', testResults);
+    }
+    
     return testResults;
   }
 }
@@ -896,7 +1092,6 @@ async function startBatchTest(deviceIds, testOrder = defaultTestOrder, mainWindo
       batchResults.message = `并发测试完成，成功: ${batchResults.success}，失败: ${batchResults.failed}，取消: ${batchResults.cancelled}`;
       logger.info(`并发测试完成: ${batchResults.message}`);
     }
-
     isTesting = false;
     currentTestPromises.clear();
 
@@ -1000,6 +1195,7 @@ module.exports = {
   getAvailableFunctions,
   functionTests,
   defaultTestOrder,
+  errorCodeMap, // 导出错误码映射表，供其他地方使用
   getHttpServer: () => httpServer,
   initializeHttpServer
 };

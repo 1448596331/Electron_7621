@@ -10,6 +10,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getDevicesByPage: (pagination) => ipcRenderer.invoke('device:getByPage', pagination),
   updateDevice: (deviceInfo) => ipcRenderer.invoke('device:update', deviceInfo),
   deleteDevice: (deviceId) => ipcRenderer.invoke('device:delete', deviceId),
+  onTestDeviceProgress: (callback) => ipcRenderer.on('test:deviceProgress', callback),
+
+
+
+
+  onTestDeviceComplete: (callback) => ipcRenderer.on('test:deviceComplete', callback),
+  onTestBatchProgress: (callback) => ipcRenderer.on('test:batchProgress', callback),
+  onTestBatchComplete: (callback) => ipcRenderer.on('test:batchComplete', callback),
+  onTestResultUpdated: (callback) => ipcRenderer.on('test:resultUpdated', callback), // 新增
+  onDeviceTestResultUpdated: (callback) => ipcRenderer.on('device:testResultUpdated', callback), // 新增
+  
   
   // 添加批次相关API
   getBatches: () => ipcRenderer.invoke('batch:getAll'),
@@ -50,6 +61,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('test:deviceProgress', listener);
   },
 
+  // 设备测试完成事件监听 - 新增
+  onTestDeviceComplete: (callback) => {
+    const listener = (event, data) => callback(event, data);
+    ipcRenderer.on('test:deviceComplete', listener);
+    return () => ipcRenderer.removeListener('test:deviceComplete', listener);
+  },
+
   // 设备列表更新监听
   onDeviceListUpdated: (callback) => {
     const listener = (event, data) => callback(event, data);
@@ -83,10 +101,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   getTestResultDetail: (deviceId) => ipcRenderer.invoke('device:getTestResultDetail', deviceId),  // 获取测试结果详情
 
+  // 在导出Excel功能API部分添加新方法
+  // 导出Excel功能API
+  exportDevicesToExcel: () => ipcRenderer.invoke('export:devicesToExcel'),
+  // 添加导出选中设备的API
+  exportSelectedDevicesToExcel: (deviceIds) => ipcRenderer.invoke('export:selectedDevices', deviceIds),
+
 });
-
-
-
-
-
-

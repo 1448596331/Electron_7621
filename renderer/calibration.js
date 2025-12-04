@@ -119,11 +119,19 @@ async confirmCalibration() {
     ).filter(enumValue => enumValue !== -1);
     let finalRemark = remark;
     
-    if (testResult === 'pass') {
-      // 测试结果为通过时，传递null而不是空字符串
-      finalFailureReason = null;
-      finalFaultyComponents = null;
-      finalRemark = null;
+    // 修复：只有当用户明确选择"通过"且没有勾选故障器件时，才清空故障相关字段
+    if (testResult === 'pass' && (!faultyComponentNames || faultyComponentNames.length === 0)) {
+    // 测试结果为通过且没有勾选故障器件时，清空相关字段
+    finalFailureReason = null;
+    finalFaultyComponents = null;
+    finalRemark = null;
+    } else if (testResult === 'pass' && faultyComponentNames && faultyComponentNames.length > 0) {
+    // 测试结果为通过但用户勾选了故障器件，保留这些信息
+    finalFailureReason = failureReason;
+    finalFaultyComponents = faultyComponentNames.map(name => 
+    this.getComponentEnumFromName(name)
+    ).filter(enumValue => enumValue !== -1);
+    finalRemark = remark;
     }
     
     // 修复：传递一个对象参数而不是多个独立参数

@@ -116,3 +116,8 @@ window.electronAPI.updateTestResult = (testResultData) => {
 window.electronAPI.getTestResultDetail = (deviceId) => {
   return ipcRenderer.invoke('device:getTestResultDetail', deviceId);   // 获取测试结果详情
 };
+
+// 导出选中设备信息到Excel
+window.electronAPI.exportSelectedDevicesToExcel = (deviceIds) => {
+  return ipcRenderer.invoke('export:selectedDevices', deviceIds);
+};

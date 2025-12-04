@@ -8,6 +8,12 @@ const os = require('os'); // 添加os模块导入
 const sqlite3 = require('sqlite3').verbose(); // 添加sqlite3导入
 const path = require('path');
 const dbPath = path.join(__dirname, '../../testTool.db'); // 数据库文件路径
+// 在文件顶部导入exportManager
+const exportManager = require('../modules/exportManager');
+
+
+
+
 
 // 在文件顶部引入批次模块
 const { device, batch, dict } = require('../db/db');
@@ -134,9 +140,11 @@ function register() {
 
  
   // 更新测试结果
+  // 更新测试结果
   ipcMain.handle('device:updateTestResult', async (event, testResultData) => {
     try {
       const { deviceId, testResult, failureReason, faultyComponents, remark } = testResultData;
+      // 修复：将db.device.updateTestResult改为device.updateTestResult
       const result = await device.updateTestResult(deviceId, testResult, failureReason, faultyComponents, remark);
       return { success: true, data: result };
     } catch (error) {
@@ -401,6 +409,46 @@ function register() {
     console.error('未捕获的异常:', error);
   });
 }
+// 处理设备信息导出到Excel
+ipcMain.handle('export:devicesToExcel', async (event) => {
+  try {
+    const result = await exportManager.exportDevicesToExcel();
+    return { success: true, filePath: result };
+  } catch (error) {
+    console.error('导出设备信息到Excel失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// 导出所有设备信息\ n
+ipcMain.handle('export:allDevices', async (event) => {
+  try {
+    const result = await exportManager.exportDevicesToExcel();
+    return result;
+  } catch (error) {
+    return {
+      success: false,
+      message: `导出失败: ${error.message}`,
+      error: error.message
+    };
+  }
+});
+
+// 导出选中的设备信息
+ipcMain.handle('export:selectedDevices', async (event, deviceIds) => {
+  try {
+    const result = await exportManager.exportSelectedDevicesToExcel(deviceIds);
+    return result;
+  } catch (error) {
+    return {
+      success: false,
+      message: `导出失败: ${error.message}`,
+      error: error.message
+    };
+  }
+});
+
+
 
 // 注销所有IPC事件（用于应用退出时清理）
 function unregister() {

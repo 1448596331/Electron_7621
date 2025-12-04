@@ -80,101 +80,255 @@ document.addEventListener('DOMContentLoaded', () => {
     },
     methods: {
       // 注册Electron IPC监听
-      registerIpcListeners() {
-        console.log('开始注册测试进度更新监听器');
+     // renderer.js - 修改事件监听和更新逻辑
+
+    // 在registerIpcListeners方法中，添加更多监听器
+    registerIpcListeners() {
+      console.log('开始注册测试进度更新监听器');
+      
+      if (!window.electronAPI) {
+        console.error('window.electronAPI 不存在！');
+        return;
+      }
+      
+      // 移除所有旧监听器
+      try {
+        window.electronAPI.removeAllListeners('test:deviceProgress');
+        window.electronAPI.removeAllListeners('test:deviceComplete');
+        window.electronAPI.removeAllListeners('test:resultUpdated');
+        window.electronAPI.removeAllListeners('device:testResultUpdated');
+        console.log('已移除旧的测试事件监听器');
+      } catch (error) {
+        console.warn('移除旧监听器失败:', error);
+      }
+      
+      // 1. 设备测试进度监听器
+      this.testProgressListener = window.electronAPI.onTestDeviceProgress((event, data) => {
+        console.log('渲染进程收到设备测试进度更新事件:', data);
+        this.handleTestProgressUpdate(data);
+      });
+      
+      // 2. 设备测试完成监听器
+      this.testCompleteListener = window.electronAPI.onTestDeviceComplete((event, data) => {
+        console.log('渲染进程收到设备测试完成事件:', data);
+        this.handleTestComplete(data);
+      });
+      
+      // 3. 测试结果更新监听器（新增）
+      this.testResultUpdatedListener = window.electronAPI.onTestResultUpdated((event, data) => {
+        console.log('渲染进程收到测试结果更新事件:', data);
+        this.handleTestResultUpdated(data);
+      });
+      
+      // 4. 设备测试结果更新监听器（从数据库更新触发）
+      this.deviceTestResultUpdatedListener = window.electronAPI.onDeviceTestResultUpdated((event, data) => {
+        console.log('渲染进程收到设备测试结果数据库更新事件:', data);
+        this.handleDeviceTestResultUpdated(data);
+      });
+      
+      console.log('IPC监听器注册完成');
+    },
+
+  // 新增：处理测试结果更新事件
+  handleTestResultUpdated(data) {
+    try {
+      console.log('处理测试结果更新:', data);
+      
+      if (!data || !data.deviceId) {
+        console.warn('测试结果更新数据无效');
+        return;
+      }
+      
+      const deviceId = parseInt(data.deviceId);
+      const deviceIndex = this.devices.findIndex(d => d.id === deviceId);
+      
+      if (deviceIndex !== -1) {
+        // 使用Vue.set确保响应式更新
+        this.$set(this.devices[deviceIndex], 'testResult', data.testResult || 'pending');
+        this.$set(this.devices[deviceIndex], 'progress', data.progress || 0);
+        this.$set(this.devices[deviceIndex], 'message', data.failureReasons || '测试完成');
         
-        // 检查window.electronAPI是否存在
-        if (!window.electronAPI) {
-          console.error('window.electronAPI 不存在！');
-          return;
-        }
+        console.log(`设备 ${deviceId} 测试结果已更新为: ${data.testResult}, 进度: ${data.progress}%`);
         
-        // 检查onTestDeviceProgress方法是否存在
-        if (typeof window.electronAPI.onTestDeviceProgress !== 'function') {
-          console.error('window.electronAPI.onTestDeviceProgress 不是函数！');
-          console.log('可用的electronAPI方法:', Object.keys(window.electronAPI));
-          return;
-        }
+        // 强制视图更新
+        this.$forceUpdate();
         
-        // 移除可能存在的旧监听器，避免重复注册
-        try {
-          window.electronAPI.removeAllListeners('test:deviceProgress');
-          console.log('已移除旧的test:deviceProgress监听器');
-        } catch (error) {
-          console.warn('移除旧监听器失败:', error);
-        }
-        
-        // 保存监听器引用
-        this.testProgressListener = window.electronAPI.onTestDeviceProgress((event, data) => {
-          console.log('渲染进程收到设备测试进度更新事件:', data);
-          try {
-            console.log('渲染进程收到设备测试进度更新:', data);
-            
-            if (!data) {
-              console.warn('收到的进度数据为空');
-              return;
-            }
-            
-            // 增强的设备查找逻辑
-            let device = null;
-            
-            // 1. 优先通过ID查找
-            if (data.deviceId) {
-              device = this.devices.find(d => d.id === data.deviceId);
-            }
-            
-            // 2. 其次通过IP查找
-            if (!device && data.deviceIp) {
-              console.log(`通过ID查找失败，尝试通过IP地址 ${data.deviceIp} 查找`);
-              device = this.devices.find(d => d.ip === data.deviceIp);
-            }
-            
-            // 3. 再次通过IP+端口组合查找
-            if (!device && data.deviceIp && data.devicePort) {
-              console.log(`通过IP查找失败，尝试通过IP+端口 ${data.deviceIp}:${data.devicePort} 查找`);
-              device = this.devices.find(d => d.ip === data.deviceIp && d.port === data.devicePort);
-            }
-            
-            // 4. 如果仍然找不到，尝试重新加载设备列表
-            if (!device) {
-              console.warn(`未找到设备: deviceId=${data.deviceId}, deviceIp=${data.deviceIp}`);
-              console.log('当前设备列表:', this.devices.map(d => ({ id: d.id, ip: d.ip, port: d.port })));
-              
-              // 重新加载设备列表
-              setTimeout(() => {
-                this.loadDevices();
-              }, 100);
-              return;
-            }
-            
-            console.log(`找到设备 ${device.ip}，准备更新进度: ${device.progress}% -> ${data.progress || 0}%`);
-            
-            // 确保progress是数字类型
-            const newProgress = typeof data.progress === 'number' ? data.progress : 0;
-            
-            // 使用Vue.set确保响应式更新
-            this.$set(device, 'progress', newProgress);
-            this.$set(device, 'testResult', this.mapStatusToResult(data.status));
-            this.$set(device, 'currentFunction', data.currentFunction || '');
-            this.$set(device, 'message', data.message || '');
-            
-            console.log(`设备 ${device.ip} 进度已更新为: ${device.progress}%`);
-            
-            // 强制更新视图
-            this.$forceUpdate();
-            
-            // 验证更新结果
-            setTimeout(() => {
-              const updatedDevice = this.devices.find(d => d.id === data.deviceId);
-              console.log(`验证更新 - 设备 ${device.ip} 当前进度:`, updatedDevice?.progress);
-            }, 100);
-          } catch (error) {
-            console.error('处理设备测试进度更新失败:', error);
-          }
-        });
-        
-        console.log('IPC监听器注册完成');
-      },
+        // 可选：重新加载设备列表以确保数据一致性
+        setTimeout(() => {
+          this.loadDevices();
+        }, 500);
+      } else {
+        console.warn(`未找到设备ID: ${deviceId}，尝试重新加载列表`);
+        this.loadDevices();
+      }
+    } catch (error) {
+      console.error('处理测试结果更新失败:', error);
+    }
+  },
+
+  // 新增：处理设备测试完成事件
+  handleTestComplete(data) {
+    console.log('处理设备测试完成事件:', data);
+    
+    // 映射状态到测试结果
+    const statusMap = {
+      'completed': 'pass',
+      'failed': 'fail',
+      'cancelled': 'pending',
+      'success': 'pass',
+      'error': 'fail',
+      'running': 'running'
+    };
+    
+    const testResult = statusMap[data.status] || 'pending';
+    
+    // 更新设备状态
+    this.handleTestResultUpdated({
+      deviceId: data.deviceId,
+      deviceIp: data.deviceIp,
+      testResult: testResult,
+      progress: 100,
+      failureReasons: data.error || data.message || '',
+      faultyComponents: data.faultyComponents || []
+    });
+  },
+
+  // 新增：处理测试进度更新事件 - 修复前端报错和进度更新
+  handleTestProgressUpdate(data) {
+    try {
+      console.log('处理设备测试进度更新:', data);
+      
+      if (!data || !data.deviceId) {
+        console.warn('测试进度更新数据无效');
+        return;
+      }
+      
+      // 查找对应的设备
+      const deviceId = parseInt(data.deviceId);
+      let device = this.devices.find(d => d.id === deviceId);
+      
+      // 如果没有找到设备，尝试通过IP查找
+      if (!device && data.deviceIp) {
+        device = this.devices.find(d => d.ip === data.deviceIp);
+        console.log(`通过IP ${data.deviceIp} 查找设备:`, device ? '找到' : '未找到');
+      }
+      
+      // 如果找到设备，更新其数据
+      if (device) {
+        console.log(`找到设备 ${device.ip}，准备更新进度数据`);
+        // 使用现有的updateDeviceData方法更新设备数据
+        this.updateDeviceData(device, data);
+      } else {
+        console.warn(`未找到设备ID: ${deviceId} 或 IP: ${data.deviceIp}，测试进度更新失败`);
+        // 如果找不到设备，尝试重新加载设备列表
+        this.loadDevices();
+      }
+    } catch (error) {
+      console.error('处理设备测试进度更新失败:', error);
+    }
+  },
+
+  // 新增：处理数据库触发的测试结果更新
+  handleDeviceTestResultUpdated(data) {
+    console.log('处理数据库触发的测试结果更新:', data);
+    
+    // 立即重新加载设备列表以获取最新数据
+    this.loadDevices();
+  },
+
+  // 修改：优化设备数据更新方法
+  updateDeviceData(device, data) {
+    console.log(`更新设备 ${device.ip} 的数据:`, data);
+    
+    // 确保progress是数字类型
+    const newProgress = typeof data.progress === 'number' ? data.progress : 0;
+    
+    // 确定测试结果
+    let testResult = device.testResult;
+    if (data.status) {
+      const statusMap = {
+        'completed': 'pass',
+        'failed': 'fail', 
+        'running': 'running',
+        'cancelled': 'pending',
+        'success': 'pass',
+        'error': 'fail'
+      };
+      testResult = statusMap[data.status] || 'pending';
+    }
+    
+    // 如果进度为100%，确保测试结果为完成状态
+    if (newProgress === 100 && testResult === 'running') {
+      testResult = 'pass'; // 默认认为完成就是通过
+    }
+    
+    // 使用Vue.set确保响应式更新
+    this.$set(device, 'progress', newProgress);
+    this.$set(device, 'testResult', testResult);
+    this.$set(device, 'currentFunction', data.currentFunction || '');
+    this.$set(device, 'message', data.message || '');
+    
+    console.log(`设备 ${device.ip} 已更新 - 进度: ${device.progress}%, 测试结果: ${device.testResult}`);
+    
+    // 如果测试完成（进度100%），强制重新加载设备列表以确保数据同步
+    if (newProgress === 100) {
+      setTimeout(() => {
+        console.log(`设备 ${device.ip} 测试完成，重新加载设备列表`);
+        this.loadDevices();
+      }, 300);
+    }
+    
+    // 强制更新视图
+    this.$forceUpdate();
+  },
+
+  // 在loadDevices方法中，添加调试日志
+  async loadDevices() {
+    try {
+      console.log('开始加载设备列表...');
+      
+      // 调用主进程API获取当前页设备数据
+      const result = await window.electronAPI.getDevicesByPage({
+        page: this.currentPage,
+        pageSize: this.pageSize
+      });
+      
+      if (!result.success) {
+        console.warn('获取设备列表失败:', result.error);
+        this.$message.warning('获取设备列表失败，请刷新页面重试');
+        return;
+      }
+      
+      // 处理设备列表数据
+      this.devices = Array.isArray(result.list) 
+        ? result.list.map(device => ({
+            ...device,
+            progress: device.progress || 0,
+            testResult: device.testResult || 'pending',
+            tcpStatus: device.tcpStatus || false,
+            currentFunction: device.currentFunction || '',
+            message: device.message || ''
+          }))
+        : [];
+          
+      this.totalDevices = result.total || 0;
+      
+      console.log(`设备列表加载完成，共 ${this.totalDevices} 个设备，当前页显示 ${this.devices.length} 个`);
+      console.log('设备测试结果详情:', this.devices.map(d => ({
+        id: d.id,
+        ip: d.ip,
+        progress: d.progress,
+        testResult: d.testResult,
+        message: d.message
+      })));
+      
+    } catch (error) {
+      console.error('加载设备列表时发生错误:', error);
+      this.devices = [];
+      this.totalDevices = 0;
+      this.$message.error(`加载设备列表失败：${error.message || '未知错误'}`);
+    }
+  },
       
       // 处理测试结果点击事件
       handleTestResultClick(device) {
@@ -232,6 +386,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.calibratingDevice = device;
         this.showCalibrationModal = true;
       },
+
       
       // 显示本机IP配置弹窗
       async openLocalIPConfig() {
@@ -314,6 +469,10 @@ document.addEventListener('DOMContentLoaded', () => {
         this.localIPForm.selectedInterface = null;
       },
       
+
+      
+
+      
       // 保存本机IP配置
       async saveLocalIPConfig() {
         if (!this.localIPForm.selectedInterface) {
@@ -345,7 +504,7 @@ document.addEventListener('DOMContentLoaded', () => {
         this.localIPForm = {
           selectedInterface: null
         };
-      },
+},
       
       // 加载设备列表（带分页）并同步IP/端口历史记录
       async loadDevices() {
@@ -425,7 +584,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         const allPorts = [...this.historicalPorts, ...newPorts];
         this.historicalPorts = allPorts
-          .filter((item, index, self) => 
+          .filter((item, index, self) =>
             self.findIndex(i => i.port === item.port) === index
           )
           .slice(-10);
@@ -484,6 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       },
       
+
       // 更新设备
       async updateDevice() {
         try {
@@ -621,15 +781,38 @@ document.addEventListener('DOMContentLoaded', () => {
           this.$message.error('停止测试失败');
         }
       },
-      
+
+    
       // 查看测试进度
       viewTestProgress() {
         this.$message.info('查看测试进度功能待实现');
       },
       
+      
       // 导出测试结果
-      exportTestResult() {
-        this.$message.info('导出测试结果功能待实现');
+      async exportTestResult() {
+        try {
+          this.$message.info('开始导出设备信息...');
+          let result;
+          
+          // 根据选中设备情况调用不同的导出API
+          if (this.selectedDeviceIds.length > 0) {
+            // 如果有选中设备，导出选中的设备
+            result = await window.electronAPI.exportSelectedDevicesToExcel(this.selectedDeviceIds);
+          } else {
+            // 如果没有选中设备，导出所有设备
+            result = await window.electronAPI.exportDevicesToExcel();
+          }
+          
+          if (result.success) {
+            this.$message.success(`导出成功！文件路径：${result.filePath}`);
+          } else {
+            this.$message.error(`导出失败：${result.message || result.error || '未知错误'}`);
+          }
+        } catch (error) {
+          console.error('导出Excel时发生异常:', error);
+          this.$message.error(`导出失败：${error.message || '未知错误'}`);
+        }
       },
 
       // 设备发现 - 跳转到设备发现页面
@@ -717,6 +900,8 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         return statusMap[testResult] || '';
       }
+
+      
       
     }
   });
