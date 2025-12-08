@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+// 在electronAPI中添加串口配置相关API
 contextBridge.exposeInMainWorld('electronAPI', {
   // 设备管理 - 添加缺失的方法
   addDevice: (deviceInfo) => ipcRenderer.invoke('device:add', deviceInfo),
@@ -12,15 +13,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   deleteDevice: (deviceId) => ipcRenderer.invoke('device:delete', deviceId),
   onTestDeviceProgress: (callback) => ipcRenderer.on('test:deviceProgress', callback),
 
-
-
-
   onTestDeviceComplete: (callback) => ipcRenderer.on('test:deviceComplete', callback),
   onTestBatchProgress: (callback) => ipcRenderer.on('test:batchProgress', callback),
   onTestBatchComplete: (callback) => ipcRenderer.on('test:batchComplete', callback),
   onTestResultUpdated: (callback) => ipcRenderer.on('test:resultUpdated', callback), // 新增
   onDeviceTestResultUpdated: (callback) => ipcRenderer.on('device:testResultUpdated', callback), // 新增
-  
   
   // 添加批次相关API
   getBatches: () => ipcRenderer.invoke('batch:getAll'),
@@ -38,16 +35,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   //本机IP配置相关API
   // 获取本机IP
   getLocalIP: () => ipcRenderer.invoke('config:getLocalIP'),
-  // 修改前
+  // 修改前本机IP
   setLocalIP: (ip) => ipcRenderer.invoke('config:setLocalIP', ip),
   
-  // 修改后
-  setLocalIP: (ip) => ipcRenderer.invoke('config:setLocalIP', { ip }),
-  //获取网络接口 - 修复通道名
+
+  // 系统配置相关API
   getNetworkInterfaces: () => ipcRenderer.invoke('system:getNetworkInterfaces'),
+  getAvailablePorts: () => ipcRenderer.invoke('get-available-ports'),
+  getSystemConfig: () => ipcRenderer.invoke('get-system-config'),
+  saveSystemConfig: (config) => ipcRenderer.invoke('save-system-config', config),
 
 
-  
   // 测试相关API - 新增
   startTest: (deviceIds) => ipcRenderer.invoke('test:start', deviceIds),
   startBatchTest: (deviceIds, testOrder, maxConcurrent) => ipcRenderer.invoke('test:startBatch', deviceIds, testOrder, maxConcurrent),
@@ -74,7 +72,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('deviceListUpdated', listener);
     return () => ipcRenderer.removeListener('deviceListUpdated', listener);
   },
-
 
   // 测试进度监听
     onDeviceStatusUpdated: (callback) => {
@@ -106,5 +103,4 @@ contextBridge.exposeInMainWorld('electronAPI', {
   exportDevicesToExcel: () => ipcRenderer.invoke('export:devicesToExcel'),
   // 添加导出选中设备的API
   exportSelectedDevicesToExcel: (deviceIds) => ipcRenderer.invoke('export:selectedDevices', deviceIds),
-
 });

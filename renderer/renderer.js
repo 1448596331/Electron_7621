@@ -23,6 +23,12 @@ document.addEventListener('DOMContentLoaded', () => {
         configLocalIP: false, // 本机IP配置弹窗状态
         currentLocalIP: '127.0.0.1',
         networkInterfaces: [],
+        showSystemConfig: false, // 系统配置弹窗状态
+        activeConfigTab: 'ip', // 当前激活的配置标签页
+        availablePorts: [], // 可用串口列表
+        rs485Form: {
+          selectedPort: '' // 选择的串口
+        },
         localIPForm: {
           selectedInterface: null,
           customIP: ''
@@ -593,7 +599,7 @@ document.addEventListener('DOMContentLoaded', () => {
           'running': 'running',
           'cancelled': 'pending'
         };
-        return statusMap[status] || 'pending';
+return statusMap[status] || 'pending';
       },
       
       // 分页-切换页码
@@ -651,7 +657,7 @@ document.addEventListener('DOMContentLoaded', () => {
               
               const result = await window.electronAPI.updateDevice(formData);
               if (result.success) {
-                this.$message.success('设备更新成功');
+this.$message.success('设备更新成功');
                 this.handleCloseModal();
                 this.loadDevices();
               } else {
@@ -934,10 +940,144 @@ document.addEventListener('DOMContentLoaded', () => {
           'pending': ''
         };
         return statusMap[testResult] || '';
-      }
+      },
 
-      
-      
+      // 打开系统配置弹窗
+      openSystemConfig() {
+        console.log('打开系统配置弹窗');
+        this.showSystemConfig = true;
+        this.activeConfigTab = 'ip';
+        this.preloadSystemConfigData();
+      },
+
+      // 预加载系统配置数据
+      async preloadSystemConfigData() {
+        try {
+          console.log('预加载系统配置数据');
+          
+          // 并行加载网络接口和串口数据，提高加载速度
+          const [interfacesResult, portsResult, currentConfig] = await Promise.allSettled([
+            window.electronAPI.getNetworkInterfaces(),
+            window.electronAPI.getAvailablePorts(),
+            window.electronAPI.getSystemConfig()
+          ]);
+          
+          // 处理网络接口数据
+          if (interfacesResult.status === 'fulfilled') {
+            const interfaces = interfacesResult.value;
+            // 增强数据过滤：确保接口名称和地址有效
+            this.networkInterfaces = (interfaces || []).filter(iface => 
+             iface && typeof iface === 'object' && iface.name && iface.address
+            );
+            console.log('网络接口数据加载成功:', this.networkInterfaces.length, this.networkInterfaces);
+          } else {
+            console.error('加载网络接口失败:', interfacesResult.reason);
+            this.networkInterfaces = [];
+          }
+          
+          // 处理串口数据
+          if (portsResult.status === 'fulfilled') {
+            const ports = portsResult.value;
+            // 处理完整的端口信息，支持对象格式（新）和字符串格式（旧）
+            this.availablePorts = (ports || []).map(port => {
+              // 如果是对象格式（新），使用path属性
+              if (typeof port === 'object' && port !== null && port.path) {
+                return port.path;
+              }
+              // 如果是字符串格式（旧），直接使用
+              if (typeof port === 'string' && port.trim() !== '') {
+                return port;
+              }
+              return null;
+            }).filter(port => port !== null);
+            console.log('可用串口数据加载成功:', this.availablePorts.length, this.availablePorts);
+          } else {
+            console.error('加载串口数据失败:', portsResult.reason);
+            this.availablePorts = [];
+          }
+          
+          // 处理当前配置
+          if (currentConfig.status === 'fulfilled' && currentConfig.value) {
+            const config = currentConfig.value;
+            if (config.localIP) {
+              this.localIPForm.selectedInterface = config.localIP;
+            }
+            if (config.rs485Port) {
+              this.rs485Form.selectedPort = config.rs485Port;
+            }
+            console.log('当前配置加载成功:', config);
+          } else {
+            console.error('加载当前配置失败:', currentConfig.reason);
+          }
+          
+          // 如果数据为空，显示提示信息
+          if (this.networkInterfaces.length === 0) {
+            console.warn('未检测到有效的网络接口，请检查网络连接');
+          }
+          if (this.availablePorts.length === 0) {
+            console.warn('未检测到可用的串口设备');
+          }
+          
+        } catch (error) {
+          console.error('预加载系统配置数据失败:', error);
+          this.$message.error('加载系统配置数据失败，请检查系统状态');
+        }
+      },
+
+      // 保存系统配置
+      async saveSystemConfig() {
+        try {
+          // 表单验证
+          if (!this.localIPForm.selectedInterface) {
+            this.$message.warning('请选择网络接口');
+            return;
+          }
+          
+          if (!this.rs485Form.selectedPort) {
+            this.$message.warning('请选择RS485串口');
+            return;
+          }
+          
+          const configData = {
+            localIP: this.localIPForm.selectedInterface,
+            rs485Port: this.rs485Form.selectedPort
+          };
+          
+          console.log('保存系统配置:', configData);
+          
+          const result = await window.electronAPI.saveSystemConfig(configData);
+          if (result && result.success) {
+            this.$message.success('系统配置保存成功');
+            this.handleCloseSystemConfig();
+            
+            // 更新全局变量
+            if (configData.rs485Port) {
+              window.globalRS485Port = configData.rs485Port;
+              console.log('RS485端口已设置为全局变量:', window.globalRS485Port);
+            }
+            
+            // 发送配置更新事件
+            if (window.electronAPI && typeof window.electronAPI.configUpdated === 'function') {
+              window.electronAPI.configUpdated(configData);
+            }
+          } else {
+            const errorMsg = result ? (result.error || '未知错误') : '保存失败';
+            this.$message.error(`保存系统配置失败：${errorMsg}`);
+          }
+        } catch (error) {
+          console.error('保存系统配置失败:', error);
+          this.$message.error(`保存系统配置失败：${error.message || '未知错误'}`);
+        }
+      },
+
+      // 关闭系统配置弹窗
+      handleCloseSystemConfig() {
+        this.showSystemConfig = false;
+        this.activeConfigTab = 'ip';
+        // 重置表单
+        this.$refs.localIPForm && this.$refs.localIPForm.resetFields();
+        this.$refs.rs485Form && this.$refs.rs485Form.resetFields();
+      }      
     }
   });
 });

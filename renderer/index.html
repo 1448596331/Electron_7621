@@ -18,7 +18,8 @@
         <el-button type="primary" @click="showAddDeviceModal = true">添加设备</el-button>
         <el-button type="primary" @click="discoverDevices">设备发现</el-button>
         <el-button type="primary" @click="reconnectDevices">设备重连</el-button>
-        <el-button type="primary" @click="openLocalIPConfig">本机IP配置</el-button>
+        <el-button type="primary" @click="openSystemConfig">系统配置</el-button>
+
       </div>
       <div class="flex gap-2">
         <el-button type="success" @click="startTest" :disabled="selectedDeviceIds.length === 0 || isTesting">一键测试</el-button>
@@ -240,37 +241,64 @@
       </div>
     </el-dialog>
 
-    <!-- 本机IP配置弹窗 -->
+    <!-- 系统配置弹窗 -->
     <el-dialog 
-      :visible.sync="configLocalIP"
-      width="500px"
-      title="本机IP配置"
-      @close="handleCloseLocalIPConfig"
+      :visible.sync="showSystemConfig"
+      width="600px"
+      title="系统配置"
+      @close="handleCloseSystemConfig"
     >
-      <el-form ref="localIPForm" :model="localIPForm" label-width="120px">
-      <!-- 只保留选择网络接口部分 -->
-      <el-form-item label="选择网络接口">
-        <el-select 
-          v-model="localIPForm.selectedInterface" 
-          placeholder="请选择网络接口"
-          style="width: 100%"
-        >
-          <el-option
-            v-for="interface in networkInterfaces"
-            :key="`${interface.name}-${interface.address}`"
-            :label="interface.address"
-            :value="interface.address"
-          >
-            <span style="float: left">{{ interface.name }}</span>
-            <span style="float: right; color: #8492a6; font-size: 13px">{{ interface.address }}</span>
-          </el-option>
-        </el-select>
-      </el-form-item>
-    </el-form>
-    <div slot="footer" class="dialog-footer">
-      <el-button @click="handleCloseLocalIPConfig">取消</el-button>
-      <el-button type="primary" @click="saveLocalIPConfig">确定</el-button>
-    </div>
+      <el-tabs v-model="activeConfigTab" type="card">
+        <!-- 本机IP配置标签页 -->
+        <el-tab-pane label="本机IP配置" name="ip">
+          <el-form ref="localIPForm" :model="localIPForm" label-width="120px">
+            <el-form-item label="选择网络接口">
+              <el-select 
+                v-model="localIPForm.selectedInterface" 
+                placeholder="请选择网络接口"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="(interface, index) in networkInterfaces"
+                  :key="`${interface.name}-${interface.address}-${index}`"
+                  :label="interface.address"
+                  :value="interface.address"
+                >
+                  <span style="float: left">{{ interface.name }}</span>
+                  <span style="float: right; color: #8492a6; font-size: 13px">{{ interface.address }}</span>
+                </el-option>
+              </el-select>
+            </el-form-item>
+          </el-form>
+        </el-tab-pane>
+
+        <!-- RS485串口配置标签页 -->
+        <el-tab-pane label="RS485串口配置" name="rs485">
+          <el-form ref="rs485Form" :model="rs485Form" label-width="120px">
+            <el-form-item label="选择串口">
+              <el-select 
+                v-model="rs485Form.selectedPort" 
+                placeholder="请选择串口"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="port in availablePorts"
+                  :key="port"
+                  :label="port"
+                  :value="port"
+                >
+                  <span>{{ port }}</span>
+                </el-option>
+              </el-select>
+            </el-form-item>
+          </el-form>
+        </el-tab-pane>
+      </el-tabs>
+      
+      <div slot="footer" class="dialog-footer">
+        <el-button @click="handleCloseSystemConfig">取消</el-button>
+        <el-button type="primary" @click="saveSystemConfig">确定</el-button>
+      </div>
     </el-dialog>
   </div>
 

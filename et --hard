@@ -1,0 +1,35 @@
+[33mcommit 980e2322e9f7a50a1abe2d00d3d4d53b7f6783c8[m[33m ([m[1;36mHEAD -> [m[1;32mnew_electron[m[33m, [m[1;31morigin/new_electron[m[33m)[m
+Author: 杨静涵 <1448596331@qq.com>
+Date:   Thu Dec 4 16:11:43 2025 +0800
+
+    增加单设备测试、停止测试按钮，更改按钮样式
+
+[33mcommit 18d31e9e25085898122ecafeb80a5842e8fecc4d[m
+Author: 杨静涵 <1448596331@qq.com>
+Date:   Thu Dec 4 14:30:59 2025 +0800
+
+    增加测试报告导出功能
+
+[33mcommit 8ee7798d4751d7ddae0d5c237f0f16cedcc5b593[m[33m ([m[1;31morigin/master[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mmaster[m[33m)[m
+Author: 杨静涵 <1448596331@qq.com>
+Date:   Wed Oct 29 17:31:07 2025 +0800
+
+    增加手动标定弹窗UI及相关逻辑
+
+[33mcommit 025a34afc2ffd767e4d8b4b34f1e9cec32eedeea[m
+Author: 杨静涵 <1448596331@qq.com>
+Date:   Tue Oct 28 17:09:06 2025 +0800
+
+    测试结果手动标定弹窗-test
+
+[33mcommit 9dbae90ba3537e2555aa40385702e002ff315d4d[m
+Author: 杨静涵 <1448596331@qq.com>
+Date:   Tue Oct 28 15:50:19 2025 +0800
+
+    测试进度实时更新
+
+[33mcommit 72a7af48e184c5677231551ca03b9f9474fb0f56[m
+Author: 杨静涵 <1448596331@qq.com>
+Date:   Tue Oct 28 10:34:59 2025 +0800
+
+    first commit

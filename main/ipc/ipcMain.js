@@ -10,8 +10,20 @@ const path = require('path');
 const dbPath = path.join(__dirname, '../../testTool.db'); // 数据库文件路径
 // 在文件顶部导入exportManager
 const exportManager = require('../modules/exportManager');
+const SerialPort = require('serialport'); // 添加SerialPort导入
+// 导入串口通信模块
+const serialCommunicator = require('../modules/serialCommunicator');
 
 
+
+// 创建数据库连接
+const db = new sqlite3.Database(dbPath, (err) => {
+  if (err) {
+    console.error('数据库连接失败:', err.message);
+  } else {
+    console.log('成功连接到SQLite数据库');
+  }
+});
 
 
 
@@ -339,7 +351,7 @@ function register() {
     }
   });
 
-  // 获取网络接口列表
+    // 获取网络接口列表 - 与渲染进程匹配的版本
   ipcMain.handle('system:getNetworkInterfaces', async () => {
     try {
       const networkInterfaces = os.networkInterfaces();
@@ -360,10 +372,11 @@ function register() {
         }
       }
       
-      return { success: true, interfaces };
+      console.log('获取到的网络接口数量:', interfaces.length);
+      return interfaces; // 直接返回数组，而不是对象
     } catch (error) {
       console.error('获取网络接口失败:', error);
-      return { success: false, error: error.message };
+      return []; // 返回空数组而不是null
     }
   });
 
@@ -398,6 +411,97 @@ function register() {
       return { success: false, error: error.message };
     }
   });
+
+
+     // 获取可用串口列表 - 优化版本（返回完整端口信息）
+  ipcMain.handle('get-available-ports', async () => {
+    try {
+      console.log('开始获取可用串口列表...');
+      
+      // 使用serialCommunicator模块中的getAvailablePorts函数
+      const ports = await serialCommunicator.getAvailablePorts();
+      
+      console.log('获取到的原始串口数据:', ports);
+      
+      // 提取端口路径列表
+      const portPaths = ports.map(port => port.path).filter(path => path && path.trim() !== '');
+      
+      console.log('获取到的串口数量:', portPaths.length);
+      console.log('可用串口列表:', portPaths);
+      
+      return portPaths;
+    } catch (error) {
+      console.error('获取串口列表失败:', error);
+      console.error('错误详情:', error.stack);
+      return [];
+    }
+  });
+  // 获取系统配置 - 修复版本
+  ipcMain.handle('get-system-config', async () => {
+    try {
+      return new Promise((resolve, reject) => {
+        // 使用db.all获取多条记录
+        db.all('SELECT * FROM dict WHERE key IN (?, ?)', ['local_ip', 'rs485_port'], (err, rows) => {
+          if (err) {
+            console.error('查询系统配置失败:', err);
+            resolve({}); // 返回空对象而不是null
+            return;
+          }
+          
+          const result = {};
+          if (rows && rows.length > 0) {
+            rows.forEach(item => {
+              if (item.key === 'local_ip') result.localIP = item.value;
+              if (item.key === 'rs485_port') result.rs485Port = item.value;
+            });
+          }
+          console.log('获取系统配置成功:', result);
+          resolve(result);
+        });
+      });
+    } catch (error) {
+      console.error('获取系统配置失败:', error);
+      return {};
+    }
+  });
+
+
+   // 保存系统配置 - 修复版本
+  ipcMain.handle('save-system-config', async (event, configData) => {
+    try {
+      return new Promise((resolve, reject) => {
+        // 保存本地IP配置
+        const stmtLocalIP = db.prepare('INSERT OR REPLACE INTO dict (key, value, description) VALUES (?, ?, ?)');
+        stmtLocalIP.run('local_ip', configData.localIP || '', '本机IP配置', (err) => {
+          if (err) {
+            console.error('保存本地IP配置失败:', err);
+            resolve({ success: false, error: err.message });
+            return;
+          }
+          
+          // 保存RS485串口配置
+          const stmtRS485 = db.prepare('INSERT OR REPLACE INTO dict (key, value, description) VALUES (?, ?, ?)');
+          stmtRS485.run('rs485_port', configData.rs485Port || '', 'RS485串口配置', (err) => {
+            if (err) {
+              console.error('保存RS485串口配置失败:', err);
+              resolve({ success: false, error: err.message });
+              return;
+            }
+            
+            console.log('系统配置保存成功:', configData);
+            resolve({ success: true });
+          });
+        });
+      });
+    } catch (error) {
+      console.error('保存系统配置失败:', error);
+      return { success: false, error: error.message };
+    }
+  });
+
+
+
+     
 
   // 错误处理：处理未捕获的Promise拒绝
   process.on('unhandledRejection', (error) => {
@@ -464,9 +568,12 @@ function unregister() {
     'batch:getAll',
     'test:startBatch',
     'test:getFunctions',
-    'system:getNetworkInterfaces',
     'config:getLocalIP',
-    'config:setLocalIP'
+    'config:setLocalIP',
+    'getNetworkInterfaces',
+    'getAvailablePorts', 
+    'getSystemConfig',
+    'saveSystemConfig'
   ];
 
   handlers.forEach(handler => {
