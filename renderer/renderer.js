@@ -800,14 +800,27 @@ this.$message.success('设备更新成功');
       // 单设备停止测试
       async stopSingleDeviceTest(device) {
         try {
-          // 注意：如果后端支持针对特定设备停止测试，可以传入设备ID
-          // 这里暂时使用现有的停止测试API，它会停止所有设备的测试
-          await window.electronAPI.stopTest();
-          this.isTesting = false;
+          await window.electronAPI.stopTest([device.id]); // 传递设备ID
           this.$message.info(`设备 ${device.ip}:${device.port} 测试已停止`);
         } catch (error) {
           console.error('停止单设备测试失败:', error);
           this.$message.error(`停止设备测试失败：${error.message}`);
+        }
+      },
+
+      // 批量设备停止测试
+      async stopSelectedTests() {
+        if (this.selectedDeviceIds.length === 0) {
+          this.$message.warning('请先选择要停止测试的设备');
+          return;
+        }
+        
+        try {
+          await window.electronAPI.stopTest(this.selectedDeviceIds); // 传递选中的设备ID列表
+          this.$message.info(`已停止选中的 ${this.selectedDeviceIds.length} 台设备测试`);
+        } catch (error) {
+          console.error('停止批量测试失败:', error);
+          this.$message.error(`停止批量测试失败：${error.message}`);
         }
       },
 

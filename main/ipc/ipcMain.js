@@ -207,17 +207,17 @@ function register() {
     }
   });
 
-  // 测试流程：停止测试
-  ipcMain.handle('test:stop', async () => {
-    try {
-      console.log('停止测试');
-      await testManager.stopTest();
-      return { success: true };
-    } catch (error) {
-      console.error('停止测试失败:', error);
-      return { success: false, error: error.message };
-    }
-  });
+  //停止测试
+  ipcMain.handle('test:stop', async (event, deviceIds) => {
+  try {
+    console.log('停止测试', deviceIds ? `设备ID: ${Array.isArray(deviceIds) ? deviceIds.join(',') : deviceIds}` : '所有设备');
+    await testManager.stopTest(deviceIds);
+    return { success: true };
+  } catch (error) {
+    console.error('停止测试失败:', error);
+    return { success: false, error: error.message };
+  }
+});
 
   // 设备发现：开始发现设备
   ipcMain.handle('device:startDiscovery', async (event) => {
@@ -380,34 +380,22 @@ function register() {
     }
   });
 
-  // 获取当前配置的本机IP
-  ipcMain.handle('config:getLocalIP', async () => {
+    // 网络配置：获取本地IP
+  ipcMain.handle('network:getLocalIP', async () => {
     try {
-      const localIP = await dict.get('local_ip');
-      return { 
-        success: true, 
-        localIP: localIP || '127.0.0.1' 
-      };
+      return await require('../modules/configManager').getLocalIP();
     } catch (error) {
-      console.error('获取本机IP配置失败:', error);
-      return { success: false, error: error.message };
+      console.error('获取本地IP失败:', error);
+      return '127.0.0.1';
     }
   });
 
-  // 设置本机IP配置
-  ipcMain.handle('config:setLocalIP', async (event, { ip }) => {
+  // 网络配置：设置本地IP
+  ipcMain.handle('network:setLocalIP', async (event, ipAddress) => {
     try {
-      // IP地址格式验证
-      const ipRegex = /^(\d{1,3}\.){3}\d{1,3}$/;
-      if (!ipRegex.test(ip)) {
-        return { success: false, error: 'IP地址格式不正确' };
-      }
-      
-      await dict.set('local_ip', ip, '本机IP配置');
-      console.log('本机IP配置已更新:', ip);
-      return { success: true };
+      return await require('../modules/configManager').setLocalIP(ipAddress);
     } catch (error) {
-      console.error('设置本机IP配置失败:', error);
+      console.error('设置本地IP失败:', error);
       return { success: false, error: error.message };
     }
   });
@@ -469,30 +457,14 @@ function register() {
    // 保存系统配置 - 修复版本
   ipcMain.handle('save-system-config', async (event, configData) => {
     try {
-      return new Promise((resolve, reject) => {
-        // 保存本地IP配置
-        const stmtLocalIP = db.prepare('INSERT OR REPLACE INTO dict (key, value, description) VALUES (?, ?, ?)');
-        stmtLocalIP.run('local_ip', configData.localIP || '', '本机IP配置', (err) => {
-          if (err) {
-            console.error('保存本地IP配置失败:', err);
-            resolve({ success: false, error: err.message });
-            return;
-          }
-          
-          // 保存RS485串口配置
-          const stmtRS485 = db.prepare('INSERT OR REPLACE INTO dict (key, value, description) VALUES (?, ?, ?)');
-          stmtRS485.run('rs485_port', configData.rs485Port || '', 'RS485串口配置', (err) => {
-            if (err) {
-              console.error('保存RS485串口配置失败:', err);
-              resolve({ success: false, error: err.message });
-              return;
-            }
-            
-            console.log('系统配置保存成功:', configData);
-            resolve({ success: true });
-          });
-        });
-      });
+      const configManager = require('../modules/configManager');
+      
+      // 使用configManager保存配置，确保缓存更新和事件触发
+      await configManager.setConfig('local_ip', configData.localIP || '', '本机IP配置');
+      await configManager.setConfig('rs485_port', configData.rs485Port || '', 'RS485串口配置');
+      
+      console.log('系统配置保存成功:', configData);
+      return { success: true };
     } catch (error) {
       console.error('保存系统配置失败:', error);
       return { success: false, error: error.message };

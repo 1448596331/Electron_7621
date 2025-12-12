@@ -73,7 +73,8 @@ function checkAndAddMissingColumns(db) {
     { name: 'failure_reason', type: 'TEXT' },
     { name: 'remark', type: 'TEXT' },
     { name: 'progress', type: 'INTEGER DEFAULT 0' },
-    { name: 'last_test_time', type: 'TIMESTAMP' }
+    { name: 'last_test_time', type: 'TIMESTAMP' },
+    { name: 'rs485_port', type: 'TEXT' }  // 添加rs485_port字段
   ];
   
   // 先获取表的所有字段信息

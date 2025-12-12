@@ -87,12 +87,13 @@ window.electronAPI.startBatchTest = (deviceIds) => {
   return ipcRenderer.invoke('test:startBatch', deviceIds);
 };
 
-window.electronAPI.stopTest = (deviceId) => {
-  return ipcRenderer.invoke('test:stop', deviceId);
-};
 
 window.electronAPI.stopAllTests = () => {
   return ipcRenderer.invoke('test:stopAll');
+};
+
+window.electronAPI.stopTest = (deviceIds) => {
+  return ipcRenderer.invoke('test:stop', deviceIds);
 };
 
 // 网络接口相关API

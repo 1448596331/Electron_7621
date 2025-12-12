@@ -307,16 +307,18 @@ class HttpServer {
     }
   }
 
-  /**
+    /**
    * 获取服务器状态
    * @returns {Object}
    */
   getStatus() {
+    // 直接从配置管理器获取本地IP，确保返回最新配置
+    const localIP = require('./configManager').getLocalIP();
     return {
       running: this.server !== null,
       port: this.port,
       uploadDir: this.uploadDir,
-      uploadUrl: `http://192.168.2.22:${this.port}/v2/iot/api/micRecordUpload`
+      uploadUrl: `http://${localIP}:${this.port}/v2/iot/api/micRecordUpload`
     };
   }
 
