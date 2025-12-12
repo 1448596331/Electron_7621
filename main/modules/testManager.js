@@ -936,6 +936,25 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
     testResults.status = 'failed';
     testResults.endTime = new Date();
     testResults.error = error.message;
+
+    // 测试失败时，尝试发送停止播放指令给设备，确保设备回到初始状态
+    try {
+      const stopPlayConfig = functionTests['stopPlay'];
+      if (stopPlayConfig && stopPlayConfig.hexCommand) {
+        logger.info(`测试失败，尝试停止设备${device.ip}的播放状态`);
+        await communicator.sendHexCommand(
+          device.ip, 
+          device.port, 
+          stopPlayConfig.hexCommand,
+          stopPlayConfig.timeout
+        );
+        logger.info(`已发送停止播放指令给设备${device.ip}`);
+      }
+    } catch (stopError) {
+      logger.warn(`发送停止播放指令失败: ${stopError.message}`);
+      // 停止播放指令发送失败不影响测试失败的处理
+    }
+    
     
     // 收集所有失败信息
     const failedFunctions = testResults.functionResults.filter(result => !result.success);
