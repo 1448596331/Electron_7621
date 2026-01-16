@@ -254,7 +254,7 @@ class DeviceDiscovery {
         selectedIp = lan.ip;
         selectedGateway = lan.gateway;
         selectedNetmask = lan.netmask;
-        logger.debug(`发送方IP ${senderIp} 匹配LAN接口: ${lan.ip}/${lan.geteway}/${lan.netmask}`);
+        logger.debug(`发送方IP ${senderIp} 匹配LAN接口: ${lan.ip}/${lan.gaeway}/${lan.netmask}`);
       }
       // 如果发送方IP与WAN接口IP在同一网段，则选择WAN接口信息
       else if (wan.ip !== 'N/A' && this.isSameSubnet(senderIp, wan.ip, wan.netmask)) {
@@ -262,7 +262,7 @@ class DeviceDiscovery {
         selectedIp = wan.ip;
         selectedGateway = wan.gateway;
         selectedNetmask = wan.netmask;
-        logger.debug(`发送方IP ${senderIp} 匹配WAN接口: ${wan.ip}/${lan.geteway}/${wan.netmask}`);
+        logger.debug(`发送方IP ${senderIp} 匹配WAN接口: ${wan.ip}/${wan.gateway}/${wan.netmask}`);
       }
       // 如果无法匹配，则使用发送方IP作为设备IP，并尝试智能选择网关和子网掩码
       else {

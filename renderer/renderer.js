@@ -10,11 +10,12 @@ if (!app) {
 document.addEventListener('DOMContentLoaded', () => {
   const vm = new Vue({
     el: '#app',
+    // 在data()方法中更新deviceForm
     data() {
       return {
         devices: [], // 设备列表
         showAddDeviceModal: false, // 添加设备弹窗状态
-        deviceForm: { ip: '', port: null, batch: '' }, // 设备表单数据
+        deviceForm: { ip: '', port: null, username: '', password: '', batch: '' }, // 设备表单数据
         editingDevice: null, // 当前编辑的设备ID（null表示添加新设备）
         selectedDeviceIds: [], // 选中的设备ID集合
         isTesting: false, // 测试状态标志（true表示正在测试）
@@ -60,6 +61,12 @@ document.addEventListener('DOMContentLoaded', () => {
           port: [
             { required: true, message: '端口不能为空', trigger: 'blur' },
             { validator: this.validatePort, trigger: 'blur' }
+          ],
+          username: [
+            { required: true, message: '用户名不能为空', trigger: 'blur' }
+          ],
+          password: [
+            { required: true, message: '密码不能为空', trigger: 'blur' }
           ]
         }
       };
@@ -76,6 +83,15 @@ document.addEventListener('DOMContentLoaded', () => {
       
       // 初始化标定管理器
       this.calibrationManager = new CalibrationManager(this);
+    },
+        // 添加watch监听器，监听showAddDeviceModal变化
+    watch: {
+      showAddDeviceModal(newVal) {
+        // 当模态框打开且不是编辑模式时，初始化deviceForm
+        if (newVal && !this.editingDevice) {
+          this.deviceForm = { ip: '192.168.3.100', port: '34508', username: 'admin', password: 'Aa123456', batch: '' };
+        }
+      }
     },
     // 添加组件销毁钩子，清理监听器
     beforeDestroy() {
@@ -442,11 +458,11 @@ document.addEventListener('DOMContentLoaded', () => {
               console.log('获取已配置的本机IP成功:', ipResult.localIP);
               this.currentLocalIP = ipResult.localIP;
               // 检查网络接口列表中是否有匹配的IP，如果有则选中
-              const matchedInterface = this.networkInterfaces.find(iface => iface.address === ipResult.localIP);
+const matchedInterface = this.networkInterfaces.find(iface => iface.address === ipResult.localIP);
               if (matchedInterface) {
                 this.localIPForm.selectedInterface = matchedInterface.address;
               }
-            }
+}
           } catch (error) {
             console.error('获取已配置的本机IP失败:', error);
           }
@@ -617,8 +633,8 @@ return statusMap[status] || 'pending';
       
 // 添加设备
       async addDevice() {
-        try {
-          this.$refs.deviceForm.validate(async (isValid) => {
+        try { 
+          this.$refs.deviceForm.validate(async (isValid) => { 
             if (isValid) {
               const formData = {
                 ...this.deviceForm,
@@ -657,7 +673,7 @@ return statusMap[status] || 'pending';
               
               const result = await window.electronAPI.updateDevice(formData);
               if (result.success) {
-this.$message.success('设备更新成功');
+              this.$message.success('设备更新成功');
                 this.handleCloseModal();
                 this.loadDevices();
               } else {
@@ -697,12 +713,14 @@ this.$message.success('设备更新成功');
         };
         return componentEnumReverseMap[enumValue] || '';
       },
-      // 编辑设备（填充表单数据）
+     // 更新editDevice方法
       editDevice(device) {
         this.deviceForm = {
           id: device.id,
           ip: device.ip,
           port: Number(device.port),
+          username: device.username || '',
+          password: device.password || '',
           batch: device.batch || ''
         };
         this.editingDevice = device.id;
@@ -738,9 +756,9 @@ this.$message.success('设备更新成功');
         });
       },
       
-      // 关闭弹窗并重置表单
+      // 关闭弹窗并重置表单// 更新handleCloseModal方法
       handleCloseModal() {
-        this.deviceForm = { ip: '', port: null, batch: '' };
+        this.deviceForm = { ip: '192.168.3.100', port: '34508', username: 'admin', password: 'Aa123456', batch: '' };
         this.editingDevice = null;
         if (this.$refs.deviceForm) {
           this.$refs.deviceForm.resetFields();

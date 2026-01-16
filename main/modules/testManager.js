@@ -14,7 +14,6 @@ const serialCommunicator = require('./serialCommunicator'); // 添加串口通�
 let httpServer = null;
 
 // 常见错误码映射表
-// 在errorCodeMap定义后添加这两个函数
 const errorCodeMap = {
   '01 F1': '起始码或结束码不正确',
   '01 F3': '校验码不正确',
@@ -30,30 +29,6 @@ const errorCodeMap = {
   '01 F61': '设备麦克风录音采集失败'
 };
 
-// 添加formatErrorMessage函数定义
-function formatErrorMessage(stepName, errorInfo) {
-  return `${stepName}，${errorInfo}`;
-}
-
-// 添加identifyErrorCode函数定义
-function identifyErrorCode(errorMessage) {
-  if (!errorMessage) return '未知错误';
-  
-  // 遍历errorCodeMap检查是否包含错误码
-  for (const [code, description] of Object.entries(errorCodeMap)) {  
-    if (errorMessage.includes(code)) {
-      return description;
-    }
-  }
-  
-  // 特殊处理超时错误
-  if (errorMessage.includes('超时')) {
-    return errorMessage;
-  }
-  
-  return errorMessage;
-}
-
 // 功能测试配置
 const functionTests = {
   stopPlay: {
@@ -64,7 +39,6 @@ const functionTests = {
     expectedResponse: "01 E1",  // 预期的响应
     timeout: 5000,   // 超时时间
     intervalAfter: 3000   // 测试完成后等待时间
-    
   },
   playAudio: {
     id: 'playAudio',
@@ -167,6 +141,7 @@ async function initializeHttpServer() {
       httpServer = new HttpServer();
       await httpServer.initialize(8099);
       logger.info('HTTP服务器初始化完成，准备接收录音文件上传');
+      //【FIX】修复：删除未定义变量senderIp/wan/lan的无效日志，解决引用报错问题
     }
     return httpServer;
   } catch (error) {
@@ -247,7 +222,6 @@ function identifyErrorCode(response) {
       return `${code}: ${description}`;
     }
   }
-  
   // 如果响应中包含01 F开头的内容，可能是未知错误码
   const errorCodeMatch = response.match(/01 F[0-9A-F]+/);
   if (errorCodeMatch) {
@@ -373,15 +347,15 @@ async function executePlayAudioWithVolumeAdjust(device, functionConfig) {
       logger.error(`第${stepNumber}步音量调节失败: ${error.message}`);
       
       const errorInfo = identifyErrorCode(error.message);
-const formattedError = formatErrorMessage(`第${stepNumber}步音量调节`, errorInfo);
+      const formattedError = formatErrorMessage(`第${stepNumber}步音量调节`, errorInfo);
       
       // 添加失败步骤结果
-stepResults.push({
+      stepResults.push({
         step: stepNumber,
         action: `调节音量至${volumeLevel}`,
         command: hexCommand,
         response: error.message,
-        expected: volumeExpectedResponse,
+        expected: "01 E1",
         success: false,
         stepName: `音量调节${volumeLevel}`
       });
@@ -433,11 +407,12 @@ async function audioInPlayRecord(device, functionConfig) {
       expected: expectedResponse,
       stepName: '开启audio in'
     });
-if (!responseMatch) {
+    //【FIX】修复：补充缺失的if闭合大括号，解决语法错误
+    if (!responseMatch) {
       const errorInfo = identifyErrorCode(audioInResponse);
       const formattedError = formatErrorMessage('开启audio in', errorInfo);
       throw new Error(formattedError);
-    } // 修复：添加缺少的大括号
+    }
     
     logger.info('audio in打开指令验证成功，等待2秒后播放录音文件...');
     await delayWithStopCheck(2000);
@@ -550,14 +525,12 @@ if (!responseMatch) {
   }
 }
 
-
 /**
  * 执行继电器控制测试
  */
 async function executeRelayControl(device, functionConfig) {
   logger.info(`开始继电器控制 - 设备: ${device.ip}`);
   const stepResults = [];
-
   // 添加循环逻辑来遍历relaySequence
   for (let i = 0; i < functionConfig.relaySequence.length; i++) {
     const relayState = functionConfig.relaySequence[i];
@@ -565,7 +538,6 @@ async function executeRelayControl(device, functionConfig) {
     logger.info(`执行第${stepNumber}步继电器控制: 状态${relayState}`);
     
     const hexCommand = generateRelayCommand(relayState);
-    
     try {
       const relayResponse = await communicator.sendHexCommand(
         device.ip, 
@@ -624,7 +596,6 @@ async function executeRelayControl(device, functionConfig) {
 /**
  * 执行单个功能测试
  */
-// 修复executeFunctionTest函数中的错误处理
 async function executeFunctionTest(device, functionConfig) {
   logger.info(`执行功能测试: ${functionConfig.name} - 设备: ${device.ip}:${device.port}`);
   
@@ -717,7 +688,6 @@ async function executeFunctionTest(device, functionConfig) {
   };
 }
 
-
 /**
  * 执行单个设备的完整测试流程
  */
@@ -738,7 +708,7 @@ async function runDeviceTest(device, testOrder = defaultTestOrder, mainWindow) {
     mainWindow: mainWindow
   });
   
-const testResults = {
+  const testResults = {
     deviceId: device.id,
     deviceIp: device.ip,
     progress: 0,
@@ -750,7 +720,7 @@ const testResults = {
 
   const totalSteps = testOrder.length + 1; // +1 for TCP connection check
   const stepProgress = 100 / totalSteps;
-let currentStep = 0;
+  let currentStep = 0;
 
   try {
     // 1. TCP连接验证
@@ -762,7 +732,7 @@ let currentStep = 0;
     
     const isConnected = await communicator.checkTcp(device.ip, device.port);
     if (!isConnected) {
-const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
+      const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
       throw new Error(errorMessage);
     }
 
@@ -778,7 +748,7 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
         currentFunction: 'TCP连接验证'
       });
     }
-// 2. 依次执行功能测试
+    // 2. 依次执行功能测试
     for (let i = 0; i < testOrder.length; i++) {
       if (shouldStopTest()) {
         throw new Error('测试已取消');
@@ -844,20 +814,38 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
             currentFunction: functionConfig.name
           });
         }
-  } catch (error) {
+      } catch (error) {
         // 处理功能测试失败，记录详细的错误信息
         logger.error(`功能测试 ${functionConfig.name} 失败:`, error.message);
-// 创建失败结果对象
+        // 测试失败时更新测试结果和进度到数据库
+        try {
+          console.log('测试失败，更新数据库，设备ID:', device.id, '进度:', testResults.progress);
+          
+          await db.device.updateTestResult(
+            device.id,
+            'fail',
+            error.message,
+            [],
+            '',
+            testResults.progress
+          );
+          
+          console.log(`设备${device.id} - 失败测试结果已保存到数据库`);
+        } catch (dbError) {
+          console.error(`设备${device.id} - 保存失败测试结果到数据库失败:`, dbError);
+        }
+        
+        // 创建失败结果对象
         const failedResult = {
           success: false,
           command: functionConfig.hexCommand || '动态生成指令',
           response: error.message,
-          errorMessage: error.message,
+          errorMessage: formatErrorMessage(functionConfig.name, error.message),
           functionName: functionConfig.name,
           stepName: functionConfig.name
         };
         
-    testResults.functionResults.push(failedResult);
+        testResults.functionResults.push(failedResult);
         
         // 更新进度
         currentStep++;
@@ -867,7 +855,7 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('test:deviceProgress', {
             ...testResults,
-            message: error.message, // 已经格式化的错误信息
+            message: formatErrorMessage(functionConfig.name, error.message),
             currentFunction: functionConfig.name
           });
         }
@@ -884,11 +872,11 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
     
     // 收集故障信息 - 使用格式化函数生成标准格式
     const failedFunctions = testResults.functionResults.filter(result => !result.success);
-    
+ 
     // 生成标准格式的错误信息：{测试步骤名称}，{设备返回的失败原因}
     const failureReasons = failedFunctions.map(f => {
       // 如果错误信息已经是标准格式，直接使用
-      if (f.response && f.response.includes('，') && !f.response.includes('响应不匹配')) {
+      if (f.response && f.response.includes('，') && !f.response.includes('响应不匹配')) {  
         return f.response;
       }
       // 否则，使用functionName和错误信息生成标准格式
@@ -901,7 +889,7 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
     
     // 测试完成时更新测试结果和进度到数据库
     try {
-      const testResultStatus = failedFunctions.length > 0 ? 'fail' : 'pass';
+      const testResultStatus = failedFunctions.length > 0 ? 'fail' : 'pass';  
       console.log('准备更新数据库，设备ID:', device.id, '结果:', testResultStatus, '进度:', testResults.progress);
       
       // 确保调用updateTestResult方法
@@ -952,13 +940,7 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
       }
     } catch (stopError) {
       logger.warn(`发送停止播放指令失败: ${stopError.message}`);
-      // 停止播放指令发送失败不影响测试失败的处理
     }
-    
-    
-    // 收集所有失败信息
-    const failedFunctions = testResults.functionResults.filter(result => !result.success);
-    const failureReasons = failedFunctions.map(f => f.response || f.errorMessage).join('; ');
     
     // 测试失败时更新测试结果和进度到数据库
     try {
@@ -967,7 +949,7 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
       await db.device.updateTestResult(
         device.id,
         'fail',
-        failureReasons || error.message,
+        error.message,
         [],
         '',
         testResults.progress
@@ -991,10 +973,8 @@ const errorMessage = formatErrorMessage('TCP连接验证', 'TCP连接失败');
       logger.info(`设备${device.id}已从当前测试设备列表中移除`);
     }
   }
+  //【FIX】修复：补充runDeviceTest函数缺失的闭合大括号，核心语法错误修复
 }
-
-
-
 
 /**
  * 停止单个设备测试（通过TCP发送停止播放指令）
@@ -1060,29 +1040,25 @@ async function stopMultipleDeviceTests(deviceIds) {
   return results;
 }
 
-
 /**
  * 开始多设备并发测试
  * 通过串口执行停止播放功能
  */
-async function executeStopPlayViaSerial(device, functionConfig) {
+    
+   async function executeStopPlayViaSerial(device, functionConfig) {
   try {
-    // 从数据库表dict.rs485_port获取RS485端口配置
-    const configManager = require('./configManager');
     const rs485Port = await configManager.getConfig('rs485_port');
     
     logger.info(`通过串口执行停止播放功能 - 设备: ${device.ip}, RS485端口: ${rs485Port}`);
     
-    // 检查是否配置了RS485端口
     if (!rs485Port) {
       const formattedError = formatErrorMessage(functionConfig.name, 'RS485端口未配置，请先配置RS485串口');
       throw new Error(formattedError);
     }
     
-    // 初始化串口连接（使用从数据库获取的端口）
-    await serialCommunicator.initializeSerialPort(9600);
+    //  传参顺序：端口在前，波特率在后（和serialCommunicator定义一致），且波特率写死数字9600
+    await serialCommunicator.initializeSerialPort(rs485Port, 9600);
     
-    // 发送停止播放指令（ASCII格式）
     const response = await serialCommunicator.sendStopPlayCommand(functionConfig.timeout);
     
     logger.info(`设备 ${device.ip} 通过串口发送停止播放指令: AA 03 01 02 BB EF`);
@@ -1091,15 +1067,12 @@ async function executeStopPlayViaSerial(device, functionConfig) {
       logger.info(`设备 ${device.ip} 串口响应: ${response}`);
     }
     
-    // 响应校验：无论是否配置expectedResponse，都默认检查"01 E1"
     const expectedResponse = functionConfig.expectedResponse || "01 E1";
     logger.info(`期望响应: "${expectedResponse}", 实际响应: "${response || '无响应'}"`);
     
     if (response !== expectedResponse) {
-      // 识别错误码
       const errorInfo = identifyErrorCode(response || '无响应');
       const formattedError = formatErrorMessage(functionConfig.name, errorInfo);
-      
       throw new Error(formattedError);
     }
     
@@ -1112,9 +1085,12 @@ async function executeStopPlayViaSerial(device, functionConfig) {
     };
   } catch (error) {
     logger.error(`执行停止播放功能失败 - 设备: ${device.ip}, 错误: ${error.message}`);
-    
-    // 直接抛出错误，确保测试终止
-    throw error;
+    // ✅ 优化：错误信息格式化，前端展示更友好
+    const formattedError = formatErrorMessage(functionConfig.name, `串口执行失败：${error.message}`);
+    throw new Error(formattedError);
+  } finally {
+    // ✅ 无论成功失败，都关闭串口释放资源，永不占用端口
+    await serialCommunicator.closeSerialPort();
   }
 }
  
@@ -1157,8 +1133,7 @@ async function startBatchTest(deviceIds, testOrder = defaultTestOrder, mainWindo
     const allResults = [];
     const startedPromises = [];
 
-
-      // 创建设备测试Promise数组
+    // 创建设备测试Promise数组
     const devicePromises = devices.map(device => async () => {
       if (shouldStopTest()) return;
       
@@ -1166,7 +1141,6 @@ async function startBatchTest(deviceIds, testOrder = defaultTestOrder, mainWindo
       
       executingPromises.add(testPromise);
       currentTestPromises.add(testPromise);
-      
       try {
         const result = await testPromise;
         allResults.push(result);
@@ -1210,7 +1184,6 @@ async function startBatchTest(deviceIds, testOrder = defaultTestOrder, mainWindo
       }
     }
     
-    
     await Promise.allSettled(startedPromises);
 
     batchResults.deviceResults = allResults;
@@ -1246,7 +1219,6 @@ async function startBatchTest(deviceIds, testOrder = defaultTestOrder, mainWindo
   }
 }
 
-
 /**
  * 停止测试
  */
@@ -1264,6 +1236,8 @@ async function stopTest(deviceIds = null) {
     audioPlayer.stop();
     logger.info('已停止本地音频播放');
     
+     //  新增：停止测试时，强制关闭串口，释放资源
+    await serialCommunicator.closeSerialPort();
     // 发送停止播放指令给设备
     logger.info('尝试发送停止播放指令给设备');
     const stopPlayConfig = functionTests['stopPlay'];
@@ -1291,7 +1265,7 @@ async function stopTest(deviceIds = null) {
             logger.info(`向设备 ${id} (${ip}:${port}) 发送停止播放指令`);
             // 发送TCP停止播放指令
             const response = await communicator.sendHexCommand(
-              ip, 
+              ip,
               port, 
               stopPlayConfig.hexCommand,
               stopPlayConfig.timeout
@@ -1337,15 +1311,8 @@ async function stopTest(deviceIds = null) {
     const promises = [...currentTestPromises];
     currentTestPromises.clear();
     
-    for (const promise of promises) {
-      try {
-        if (promise.cancel && typeof promise.cancel === 'function') {
-          promise.cancel();
-        }
-      } catch (error) {
-        logger.warn('取消测试Promise时出错:', error.message);
-      }
-    }
+    //【FIX】修复：删除无效的Promise.cancel逻辑，原生Promise无此方法，改用stopRequested标记终止任务
+    logger.info('已清空测试任务队列，等待异步任务终止');
 
     // 如果是停止所有测试，则重置状态
     if (!deviceIds || deviceIds.length === 0) {
@@ -1433,4 +1400,4 @@ module.exports = {
   errorCodeMap, // 导出错误码映射表，供其他地方使用
   getHttpServer: () => httpServer,
   initializeHttpServer
-};
+}

@@ -64,8 +64,8 @@
         :data="discoveredDevices" 
         border
         style="width: 100%"
-        cell-style="text-align: center;"
-        header-cell-style="text-align: center;"
+        :cell-style="{textAlign: 'center'}"
+        :header-cell-style="{textAlign: 'center'}"
         @selection-change="handleSelectionChange"
         :row-key="getRowKey"
       >

@@ -172,6 +172,17 @@
             @select="handlePortSelect"
           ></el-autocomplete>
         </el-form-item>
+    
+        <!-- 用户名输入框改为普通的el-input组件 -->
+        <el-form-item label="用户名" prop="username">
+          <el-input v-model="deviceForm.username" placeholder="请输入用户名"></el-input>
+        </el-form-item>
+    
+        <!-- 密码输入框改为普通的el-input组件 -->
+        <el-form-item label="密码" prop="password">
+          <el-input type="password" v-model="deviceForm.password" placeholder="请输入密码"></el-input>
+        </el-form-item>
+    
         <el-form-item label="所属批次" prop="batch">
           <!-- 所属批次输入框 -->
           <el-input v-model="deviceForm.batch" placeholder="请输入所属批次"></el-input>

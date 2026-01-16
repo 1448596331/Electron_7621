@@ -55,49 +55,56 @@ async function addDevice(deviceInfo) {
 
   // 2. 先进行TCP连接检测
   const tcpStatus = await communicator.checkTcp(deviceInfo.ip, deviceInfo.port);
-
-  // 3. 连接成功后保存到数据库（包含序列号/设备编码和TCP状态）
-  const deviceId = await db.device.add({
-    ...deviceInfo,
-    tcpStatus: tcpStatus // 保存TCP状态
-  });
-  logger.info(`添加设备成功，ID: ${deviceId}`);
-
-  try {
-    // 如果有提供序列号，直接使用
-    if (deviceInfo.device_code) {
-      await db.device.updateDeviceCode(deviceId, deviceInfo.device_code);
-      logger.info(`设备${deviceId}编码已更新: ${deviceInfo.device_code}`);
-    } else {
-      // 4. 发送获取设备信息的命令
-      const deviceInfoResponse = await communicator.sendTcpMessage(
-        deviceInfo.ip,
-        deviceInfo.port,
-        { "cmd": "GetDeviceBaseInfo" }
-      );
-
-      // 5. 提取deviceCode
-      let deviceCode = null;
-      if (deviceInfoResponse) {
-        deviceCode = deviceInfoResponse.deviceCode || 
-                     deviceInfoResponse.data?.deviceCode || null;
-      }
-
-      // 6. 更新设备编码
-      if (deviceCode) {
-        await db.device.updateDeviceCode(deviceId, deviceCode);
-        logger.info(`设备${deviceId}编码已更新: ${deviceCode}`);
-      }
-    }
-  } catch (error) {
-    logger.error(`获取设备信息失败: ${error.message}`);
-    // 继续执行，不影响设备添加
+  
+  if (!tcpStatus) {
+    throw new Error('TCP连接失败');
   }
 
-  // 7. 更新设备状态
-  await db.device.updateDeviceStatus(deviceId, tcpStatus);
+  try {
+    // 3. 连接成功后发送登录指令
+    const loginResponse = await communicator.sendTcpMessage(
+      deviceInfo.ip,
+      deviceInfo.port,
+      { 
+        "cmd": "Login", 
+        "password": deviceInfo.password, 
+        "userName": deviceInfo.username 
+      }
+    );
 
-  return deviceId;
+    // 4. 处理登录响应
+    if (!loginResponse || loginResponse.resultId !== 1) {
+      throw new Error(loginResponse?.msg || '登录失败');
+    }
+
+    // 5. 提取deviceCode
+    const deviceCode = loginResponse.data?.deviceCode;
+    if (!deviceCode) {
+      throw new Error('无法获取设备编码');
+    }
+
+    // 6. 保存设备信息到数据库
+    const deviceId = await db.device.add({
+      ...deviceInfo,
+      device_code: deviceCode,  
+      username: deviceInfo.userName,
+      password: deviceInfo.password,
+      tcpStatus: true // TCP状态为在线
+    });
+    
+    logger.info(`添加设备成功，ID: ${deviceId}`);
+
+    return deviceId;
+  } catch (error) {
+    // 7. 连接失败，保存设备但TCP状态为离线
+    const deviceId = await db.device.add({
+      ...deviceInfo,
+      tcpStatus: false // TCP状态为离线
+    });
+    
+    logger.error(`添加设备失败: ${error.message}`);
+    throw error;
+  }
 }
 
 // 检测设备连接状态

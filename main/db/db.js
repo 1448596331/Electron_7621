@@ -18,6 +18,8 @@ function init() {
         name TEXT,
         ip TEXT NOT NULL,
         port INTEGER NOT NULL,
+        username TEXT,
+        password TEXT,
         device_code TEXT,
         tcpStatus BOOLEAN DEFAULT 0,  
         serialStatus BOOLEAN DEFAULT 0, 
@@ -74,7 +76,9 @@ function checkAndAddMissingColumns(db) {
     { name: 'remark', type: 'TEXT' },
     { name: 'progress', type: 'INTEGER DEFAULT 0' },
     { name: 'last_test_time', type: 'TIMESTAMP' },
-    { name: 'rs485_port', type: 'TEXT' }  // 添加rs485_port字段
+    { name: 'rs485_port', type: 'TEXT' },  // 添加rs485_port字段
+    {name: 'usb_port', type: 'TEXT' },
+    {name:"password", type: 'TEXT' } 
   ];
   
   // 先获取表的所有字段信息
@@ -255,26 +259,9 @@ const device = {
   updateDeviceStatus: (deviceId, tcpStatus) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
-      const sql = `UPDATE devices SET tcpStatus = ?, last_test_time = CURRENT_TIMESTAMP WHERE id = ?`;
+      const sql = `UPDATE devices SET tcpStatus = ? WHERE id = ?`;
       db.run(sql, [tcpStatus ? 1 : 0, deviceId], function(err) {
         if (err) {
-          reject(err);
-        } else {
-          resolve(this.changes);
-        }
-        db.close();
-      });
-    });
-  },
-
-  // 更新测试进度
-  updateProgress: (deviceId, progress) => {
-    return new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(dbPath);
-      const sql = `UPDATE devices SET progress = ? WHERE id = ?`;
-      db.run(sql, [progress, deviceId], function(err) {
-        if (err) {
-          console.error('更新测试进度失败:', err);
           reject(err);
         } else {
           resolve(this.changes);
@@ -307,10 +294,12 @@ const device = {
       const faultyComponentsJson = finalFaultyComponents !== null ? JSON.stringify(finalFaultyComponents) : null;
       
       // 修复：添加faulty_component字段的更新
-      const sql = `UPDATE devices SET testResult = ?, failure_reason = ?, faulty_component = ?, remark = ?, progress = ?, last_test_time = CURRENT_TIMESTAMP WHERE id = ?`;
+      // 使用JavaScript的Date对象获取当前时间（北京时间）
+      const currentTime = new Date().toISOString();
+      const sql = `UPDATE devices SET testResult = ?, failure_reason = ?, faulty_component = ?, remark = ?, progress = ?, last_test_time = ? WHERE id = ?`;
       
       // 修复：添加faultyComponentsJson参数
-      const params = [testResult, finalFailureReason, faultyComponentsJson, finalRemark, progress, deviceId];
+      const params = [testResult, finalFailureReason, faultyComponentsJson, finalRemark, progress, currentTime, deviceId];
       
       console.log('执行SQL:', sql);
       console.log('参数:', params);

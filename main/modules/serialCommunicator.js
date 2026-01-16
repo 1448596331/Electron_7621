@@ -28,14 +28,28 @@ configManager.onConfigChange('rs485_port', async (newPort, oldPort) => {
 
 /**
  * 初始化串口连接
- * @param {number} baudRate - 波特率，默认9600
+ * @param {string|number} portOrBaudRate - 端口名或波特率
+ * @param {number} [baudRate=9600] - 波特率，默认9600
  * @returns {Promise<boolean>} 连接是否成功
  */
-async function initializeSerialPort(baudRate = 9600) {
+async function initializeSerialPort(portOrBaudRate, baudRate = 9600) {
   try {
     // 从配置管理器获取RS485端口配置
     const configManager = require('./configManager');
-    const portName = await configManager.getSerialPortName();
+    
+    // 处理参数，保持向后兼容性
+    let portName;
+    if (typeof portOrBaudRate === 'string') {
+      // 新的调用方式：initializeSerialPort(portName, baudRate)
+      portName = portOrBaudRate;
+    } else if (typeof portOrBaudRate === 'number') {
+      // 旧的调用方式：initializeSerialPort(baudRate)
+      baudRate = portOrBaudRate;
+      portName = await configManager.getSerialPortName();
+    } else {
+      // 默认情况：使用配置管理器获取端口名，使用默认波特率
+      portName = await configManager.getSerialPortName();
+    }
     
     console.log('初始化串口连接，端口:', portName, '波特率:', baudRate);
     
@@ -83,10 +97,7 @@ async function initializeSerialPort(baudRate = 9600) {
           isSerialPortConnected = false;
         });
         
-        // 监听原始数据接收（仅用于调试）
-        serialPort.on('data', (data) => {
-          logger.debug(`收到原始串口数据（ASCII）: "${data.toString()}"`);
-        });
+        // 移除全局的data事件监听器，避免与sendSerialCommand中的临时监听器冲突
       } catch (error) {
         console.error('创建串口实例失败:', error);
         isSerialPortConnected = false;
@@ -131,6 +142,7 @@ async function sendSerialCommand(command, timeout = 5000) {
       const asciiData = data.toString();
       const hexData = data.toString('hex');
       
+      logger.debug(`收到原始串口数据（ASCII）: "${asciiData}"`);
       logger.info(`收到串口响应数据（ASCII）: "${asciiData}"`);
     
       
@@ -144,8 +156,10 @@ async function sendSerialCommand(command, timeout = 5000) {
       responseData += asciiData;
       
       // 根据设备实际响应格式判断是否接收完成
-      // 设备响应是"01 E1"，可以通过长度或内容判断
-      if (responseData.length >= 3) { // "01 E1"长度为3（含空格）
+      // 设备响应是"01 E1"，使用更精确的判断条件
+      // 移除首尾空白字符后检查是否包含完整响应
+      const trimmedResponse = responseData.trim();
+      if (trimmedResponse === "01 E1" || trimmedResponse.endsWith(" 01 E1")) {
         responseReceived = true;
         clearTimeout(timer);
         serialPort.removeListener('data', dataHandler);
