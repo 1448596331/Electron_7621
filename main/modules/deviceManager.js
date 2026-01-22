@@ -83,14 +83,21 @@ async function addDevice(deviceInfo) {
       throw new Error('无法获取设备编码');
     }
 
-    // 6. 保存设备信息到数据库
+    
+    // 6. 从登录响应中提取用户名和密码（如果返回的话）
+    // 注意：这里假设登录响应中可能包含userName和password字段
+    const responseUsername = loginResponse.data?.userName || deviceInfo.username;
+    const responsePassword = loginResponse.data?.password || deviceInfo.password;
+
+       // 7. 保存设备信息到数据库
     const deviceId = await db.device.add({
       ...deviceInfo,
       device_code: deviceCode,  
-      username: deviceInfo.userName,
-      password: deviceInfo.password,
+      username: responseUsername, // 使用响应中的用户名，如果没有则使用传入的
+      password: responsePassword, // 使用响应中的密码，如果没有则使用传入的
       tcpStatus: true // TCP状态为在线
     });
+
     
     logger.info(`添加设备成功，ID: ${deviceId}`);
 
@@ -182,7 +189,9 @@ async function getDevicesByPage(page = 1, pageSize = 10) {
   };
 }
 
-// 更新设备信息
+// 文件：d:/my-electron-app/main/modules/deviceManager.js
+
+// 更新设备函数修改
 async function updateDevice(deviceInfo) {
   // 验证信息
   const validation = validateDeviceInfo(deviceInfo);
@@ -199,8 +208,41 @@ async function updateDevice(deviceInfo) {
     throw new Error('TCP连接失败，无法更新设备信息');
   }
   
+  // 如果提供了密码，尝试重新登录以验证并获取最新设备信息
+  let updatedDeviceInfo = { ...deviceInfo };
+  
+  if (deviceInfo.password) {
+    try {
+      const loginResponse = await communicator.sendTcpMessage(
+        deviceInfo.ip,
+        deviceInfo.port,
+        { 
+          "cmd": "Login", 
+          "password": deviceInfo.password, 
+          "userName": deviceInfo.username 
+        }
+      );
+
+      if (loginResponse && loginResponse.resultId === 1) {
+        // 从登录响应中提取最新的设备信息
+        if (loginResponse.data?.userName) {
+          updatedDeviceInfo.username = loginResponse.data.userName;
+        }
+        if (loginResponse.data?.password) {
+          updatedDeviceInfo.password = loginResponse.data.password;
+        }
+        if (loginResponse.data?.deviceCode) {
+          updatedDeviceInfo.device_code = loginResponse.data.deviceCode;
+        }
+      }
+    } catch (error) {
+      logger.warn(`更新设备时重新登录失败: ${error.message}`);
+      // 继续更新，不中断流程
+    }
+  }
+  
   // 更新数据库中的设备信息
-  const result = await db.device.updateDevice(deviceInfo);
+  const result = await db.device.updateDevice(updatedDeviceInfo);
   logger.info(`更新设备成功，ID: ${deviceInfo.id}`);
   
   // 更新设备状态

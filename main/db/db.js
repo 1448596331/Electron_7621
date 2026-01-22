@@ -4,6 +4,8 @@ const sqlite3 = require('sqlite3').verbose();// 引入SQLite3库
 const path = require('path');  
 const dbPath = path.join(__dirname, '../../testTool.db'); // 数据库文件路径 
 
+// 文件：main/db/db.js
+
 // 初始化数据库（创建表）
 function init() {
   const db = new sqlite3.Database(dbPath, (err) => {
@@ -12,14 +14,14 @@ function init() {
     } else {
       console.log('数据库连接成功');
       
-      // 先创建设备表
+      // 先创建设备表 - 确保包含username和password字段
       db.run(`CREATE TABLE IF NOT EXISTS devices (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT,
         ip TEXT NOT NULL,
         port INTEGER NOT NULL,
-        username TEXT,
-        password TEXT,
+        username TEXT,      
+        password TEXT,    
         device_code TEXT,
         tcpStatus BOOLEAN DEFAULT 0,  
         serialStatus BOOLEAN DEFAULT 0, 
@@ -69,16 +71,17 @@ function init() {
   });
 }
 
-// 检查并添加缺失的字段
+// 检查并添加缺失的字段 - 确保包含username和password
 function checkAndAddMissingColumns(db) {
   const columnsToCheck = [
+    { name: 'username', type: 'TEXT' },       // 添加这一行
+    { name: 'password', type: 'TEXT' },       // 添加这一行
     { name: 'failure_reason', type: 'TEXT' },
     { name: 'remark', type: 'TEXT' },
     { name: 'progress', type: 'INTEGER DEFAULT 0' },
     { name: 'last_test_time', type: 'TIMESTAMP' },
-    { name: 'rs485_port', type: 'TEXT' },  // 添加rs485_port字段
-    {name: 'usb_port', type: 'TEXT' },
-    {name:"password", type: 'TEXT' } 
+    { name: 'rs485_port', type: 'TEXT' },
+    { name: 'usb_port', type: 'TEXT' }
   ];
   
   // 先获取表的所有字段信息
@@ -164,20 +167,50 @@ const device = {
   add: (deviceInfo) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
-      const sql = `INSERT INTO devices (name, ip, port, device_code, tcpStatus, serialStatus, batch_id, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+      const sql = `INSERT INTO devices (name, ip, port, device_code, tcpStatus, serialStatus, batch_id, createdAt, username, password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
       db.run(sql, [
         deviceInfo.name || null,
         deviceInfo.ip,
         deviceInfo.port,
         deviceInfo.device_code || null,
         deviceInfo.tcpStatus || 0,
-        deviceInfo.batch_id || null,
-        deviceInfo.createdAt || null,
+        deviceInfo.serialStatus || 0,  // 修复：传入serialStatus
+        deviceInfo.batch_id || null,   // 修复：传入batch_id
+        deviceInfo.createdAt || null,  // 修复：传入createdAt
+        deviceInfo.username || null,   // 修复：传入username
+        deviceInfo.password || null    // 修复：传入password
       ], function(err) {
         if (err) {
           reject(err);
         } else {
           resolve(this.lastID);
+        }
+        db.close();
+      });
+    });
+  },
+
+  // 更新设备信息
+  updateDevice: (deviceInfo) => {
+    return new Promise((resolve, reject) => {
+      const db = new sqlite3.Database(dbPath);
+      // 修复：添加逗号分隔字段
+      const sql = `UPDATE devices SET name = ?, ip = ?, port = ?, device_code = ?, batch_id = ?, progress = ?, username = ?, password = ? WHERE id = ?`;
+      db.run(sql, [
+        deviceInfo.name || null,
+        deviceInfo.ip,
+        deviceInfo.port,
+        deviceInfo.device_code || null,
+        deviceInfo.batch_id || null,
+        deviceInfo.progress || 0,
+        deviceInfo.username || null,
+        deviceInfo.password || null,
+        deviceInfo.id
+      ], function(err) {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(this.changes);
         }
         db.close();
       });
@@ -215,20 +248,12 @@ const device = {
     });
   },
 
-  // 更新设备信息
-  updateDevice: (deviceInfo) => {
+  // 更新设备编码
+  updateDeviceCode: (deviceId, deviceCode) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
-      const sql = `UPDATE devices SET name = ?, ip = ?, port = ?, device_code = ?, batch_id = ?, progress = ? WHERE id = ?`;
-      db.run(sql, [
-        deviceInfo.name || null,
-        deviceInfo.ip,
-        deviceInfo.port,
-        deviceInfo.device_code || null,
-        deviceInfo.batch_id || null,
-        deviceInfo.progress || 0,
-        deviceInfo.id
-      ], function(err) {
+      const sql = `UPDATE devices SET device_code = ? WHERE id = ?`;
+      db.run(sql, [deviceCode, deviceId], function(err) {
         if (err) {
           reject(err);
         } else {
@@ -239,12 +264,28 @@ const device = {
     });
   },
 
-  // 更新设备编码
-  updateDeviceCode: (deviceId, deviceCode) => {
+  // 通过设备编码获取所有设备信息
+  getAllByDeviceCode: (deviceCode) => {
     return new Promise((resolve, reject) => {
       const db = new sqlite3.Database(dbPath);
-      const sql = `UPDATE devices SET device_code = ? WHERE id = ?`;
-      db.run(sql, [deviceCode, deviceId], function(err) {
+      const sql = `SELECT * FROM devices WHERE device_code = ? AND is_del = 0`;
+      db.all(sql, [deviceCode], (err, rows) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve(rows);
+        }
+        db.close();
+      });
+    });
+  },
+
+  // 批量更新设备IP信息
+  batchUpdateIpByDeviceCode: (deviceCode, ip, port, gateway, subnetMask) => {
+    return new Promise((resolve, reject) => {
+      const db = new sqlite3.Database(dbPath);
+      const sql = `UPDATE devices SET ip = ?, port = ?, gateway = ?, subnetMask = ? WHERE device_code = ? AND is_del = 0`;
+      db.run(sql, [ip, port, gateway, subnetMask, deviceCode], function(err) {
         if (err) {
           reject(err);
         } else {
@@ -272,8 +313,9 @@ const device = {
   },
 
   // 更新测试结果（包含故障器件、失败原因和备注）
-  updateTestResult: (deviceId, testResult, failureReason = '', faultyComponents = [], remark = '', progress = 100) => {
-    return new Promise((resolve, reject) => {
+  updateTestResult: (deviceId, testResult, failureReason = '', faultyComponents = [], remark = '', progress = 100) => 
+  new Promise((resolve, reject) => {
+
       const db = new sqlite3.Database(dbPath);
       
       console.log('更新测试结果参数:', { deviceId, testResult, progress });
@@ -317,8 +359,9 @@ const device = {
         }
         db.close();
       });
-    });
-  },
+
+    }),
+  
 
   // 获取设备测试结果详情
   getTestResultDetail: (deviceId) => {

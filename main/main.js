@@ -65,31 +65,42 @@ app.whenReady().then(async () => {
 });
 
 // 修改createWindow函数，使其返回主窗口引用
+// 修改createWindow函数，添加响应式配置
 function createWindow() {
   const mainWindow = new BrowserWindow({
     width: 1600,
     height: 850,
+    minWidth: 1000,  // 设置最小宽度
+    minHeight: 600,  // 设置最小高度
+    autoHideMenuBar: true,  // 自动隐藏菜单栏
+    enableLargerThanScreen: true,  // 允许窗口大于屏幕尺寸
     webPreferences: {
-      preload: path.join(__dirname, '../preload.js'), // 预加载脚本
-      nodeIntegration: false, // 禁用Node集成（安全最佳实践）
-      contextIsolation: true, // 启用上下文隔离
-      devTools: true // 确保开发者工具启用
-
-    }
-    
+      preload: path.join(__dirname, '../preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      devTools: true
+    },
+    // 高DPI屏幕适配
+    titleBarStyle: 'default',
+    icon: path.join(__dirname, '../assets/icon.png')  // 可选：添加应用图标
   });
 
-  mainWindow.loadFile('index.html')
+  // 启用页面缩放功能
+  // 启用页面缩放功能
+  mainWindow.webContents.setZoomFactor(1.0);  // 默认缩放比例
+  mainWindow.webContents.setVisualZoomLevelLimits(1, 3);  // 限制缩放级别
   
+
+
+  // 加载界面
+  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+
   // 开发模式自动打开开发者工具
   if (!app.isPackaged) {
-    mainWindow.webContents.openDevTools()
+    mainWindow.webContents.openDevTools();
   }
-  
-  // 加载界面
-  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));  
 
-   // 处理页面跳转
+  // 处理页面跳转
   mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
     const parsedUrl = new URL(navigationUrl);
     
@@ -104,10 +115,7 @@ function createWindow() {
     }
   });
   
-  // 开发时可打开调试工具
-  // mainWindow.webContents.openDevTools();
-  
-  return mainWindow; // 返回主窗口引用
+  return mainWindow;
 }
 
 // 应用退出前清理

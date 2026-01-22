@@ -4,14 +4,15 @@ const net = require('net');
 const os = require('os');
 const { ipcMain } = require('electron');
 const logger = require('./logger');
-
+const db = require('../db/db');
 
 class DeviceDiscovery {
   constructor() {
     this.isDiscovering = false;
-    this.discoveredDevices = new Map(); // 存储设备：key=设备IP，value=设备信息
+    this.discoveredDevices = new Map(); // 存储设备：key=设备编码/IP，value=设备信息
     this.udpSocket = null;
     this.heartbeatCheckInterval = null; // 心跳检查定时器（判断离线）
+    this.OFFLINE_THRESHOLD = 30000; // 30秒无心跳认为设备离线
     
     // 1. 对齐Python的组播配置（地址、端口完全一致）
     this.DES_IP = "239.255.255.235"; // 组播地址
@@ -24,12 +25,6 @@ class DeviceDiscovery {
 
   /**
    * 1. 对齐Python：获取本地可用IPv4接口（非内部地址）
-   */
-  /**
-   * 优化网络接口选择逻辑：
-   * 1. 优先选择有线网络（以太网适配器），如果一个以太网配了多个网段，选择所有网段的IP
-   * 2. 其次选择无线网络（无线适配器）
-   * 3. 最后选择其他网络接口
    */
   getNetworkInterface() {
     const interfaces = os.networkInterfaces();
@@ -213,62 +208,49 @@ class DeviceDiscovery {
     }
   }
 
-  /**
-   * 3. 对齐Python：处理UDP广播消息（设备发现核心逻辑）
-   */
   async handleUdpMessage(msg, rinfo, mainWindow) {
     try {
       const messageStr = msg.toString().trim();
-      logger.debug(`收到设备广播 from ${rinfo.address}:${rinfo.port}（长度：${msg.length}字节）`);
+      logger.debug(`收到设备广播 from ${rinfo.address}:${rinfo.port}`);
       logger.debug(`广播内容: ${messageStr}`);
 
-      // 解析JSON（Python要求设备广播为JSON格式）
+      // 解析JSON消息
       let message;
       try {
         message = JSON.parse(messageStr);
       } catch (parseError) {
         logger.debug(`忽略非JSON格式消息: ${messageStr}`);
-        return; // 非JSON消息直接忽略（同Python）
+        return;
       }
 
-      // 4. ：必须包含wan字段（设备网络信息）
       if (!message.wan) {
         logger.debug(`忽略无wan字段的消息: ${JSON.stringify(message)}`);
         return;
       }
 
-      // 5. 智能选择网络接口信息：根据UDP发送方IP匹配对应的LAN或WAN接口
+      // 智能选择网络接口信息
       const senderIp = rinfo.address;
       const wan = message.wan;
       const lan = message.lan || { ip: 'N/A', gateway: 'N/A', netmask: 'N/A' };
       
-      // 判断发送方IP属于哪个网络接口
       let selectedInterface = 'wan';
       let selectedIp = wan.ip;
       let selectedGateway = wan.gateway;
       let selectedNetmask = wan.netmask;
       
-      // 如果发送方IP与LAN接口IP在同一网段，则选择LAN接口信息
       if (lan.ip !== 'N/A' && this.isSameSubnet(senderIp, lan.ip, lan.netmask)) {
         selectedInterface = 'lan';
         selectedIp = lan.ip;
         selectedGateway = lan.gateway;
         selectedNetmask = lan.netmask;
-        logger.debug(`发送方IP ${senderIp} 匹配LAN接口: ${lan.ip}/${lan.gaeway}/${lan.netmask}`);
-      }
-      // 如果发送方IP与WAN接口IP在同一网段，则选择WAN接口信息
-      else if (wan.ip !== 'N/A' && this.isSameSubnet(senderIp, wan.ip, wan.netmask)) {
+      } else if (wan.ip !== 'N/A' && this.isSameSubnet(senderIp, wan.ip, wan.netmask)) {
         selectedInterface = 'wan';
         selectedIp = wan.ip;
         selectedGateway = wan.gateway;
         selectedNetmask = wan.netmask;
-        logger.debug(`发送方IP ${senderIp} 匹配WAN接口: ${wan.ip}/${wan.gateway}/${wan.netmask}`);
-      }
-      // 如果无法匹配，则使用发送方IP作为设备IP，并尝试智能选择网关和子网掩码
-      else {
+      } else {
         selectedInterface = 'auto';
         selectedIp = senderIp;
-        // 优先使用LAN接口信息（如果LAN接口有有效配置）
         if (lan.gateway !== '0.0.0.0' && lan.gateway !== 'N/A') {
           selectedGateway = lan.gateway;
           selectedNetmask = lan.netmask;
@@ -276,23 +258,21 @@ class DeviceDiscovery {
           selectedGateway = wan.gateway;
           selectedNetmask = wan.netmask;
         }
-        logger.debug(`发送方IP ${senderIp} 无法匹配LAN/WAN接口，使用自动选择`);
       }
 
-      // 6. 提取设备核心信息
+      // 提取设备核心信息
       const deviceInfo = {
-        ip: selectedIp, // 使用智能选择的设备IP
-        senderIp: senderIp, // 新增：记录UDP消息发送方IP
-        interfaceType: selectedInterface, // 新增：记录选择的接口类型（lan/wan/auto）
-        gateway: selectedGateway || 'N/A', // 智能选择的网关
-        subnetMask: selectedNetmask || 'N/A', // 智能选择的子网掩码
+        ip: selectedIp,
+        senderIp: senderIp,
+        interfaceType: selectedInterface,
+        gateway: selectedGateway || 'N/A',
+        subnetMask: selectedNetmask || 'N/A',
         serialNumber: message.deviceCode || message.imei || message.serial || 'N/A',
         port: message.port || 502,
         isOnline: '在线',
         heartbeatTime: new Date().toLocaleString(),
         lastHeartbeatTimestamp: Date.now(),
         hardwareReleaseTime: message.hardwareReleaseTime || message.version || '未知',
-        // 新增：完整网络接口信息（用于调试和显示）
         networkInfo: {
           lan: {
             ip: lan.ip,
@@ -307,22 +287,54 @@ class DeviceDiscovery {
         }
       };
 
-      // 7. 设备唯一标识：用智能选择的设备IP
-      const deviceKey = deviceInfo.ip;
-      const existingDevice = this.discoveredDevices.get(deviceKey);
+      // 统一使用设备编码作为唯一标识
+      const deviceKey = deviceInfo.serialNumber !== 'N/A' ? deviceInfo.serialNumber : deviceInfo.ip;
+      const existingDeviceInDiscovery = this.discoveredDevices.get(deviceKey);
 
-      if (!existingDevice) {
-        // 新增设备：加入列表 + 测试TCP连接 + 通知前端
-        logger.info(`发现新设备: IP=${deviceInfo.ip}（接口类型: ${deviceInfo.interfaceType}），序列号=${deviceInfo.serialNumber}`);
-        logger.info(`网络详情 - LAN: ${lan.ip}/${lan.netmask}, WAN: ${wan.ip}/${wan.netmask}, 发送方: ${senderIp}`);
-        
-        // 测试TCP连接状态
+      // 检查是否需要更新数据库（统一处理设备编码存在的情况）
+      if (deviceInfo.serialNumber !== 'N/A') {
+        try {
+          // 获取所有相同设备编码的设备
+          const existingDevicesInDb = await db.device.getAllByDeviceCode(deviceInfo.serialNumber);
+          if (existingDevicesInDb && existingDevicesInDb.length > 0) {
+            // 批量更新数据库
+            for (const existingDeviceInDb of existingDevicesInDb) {
+              if (existingDeviceInDb.ip !== deviceInfo.ip) {
+                logger.info(`设备IP更新：设备编码=${deviceInfo.serialNumber}，旧IP=${existingDeviceInDb.ip}，新IP=${deviceInfo.ip}`);
+                
+                await db.device.updateDevice({
+                  ...existingDeviceInDb,
+                  ip: deviceInfo.ip,
+                  port: deviceInfo.port,
+                  gateway: deviceInfo.gateway,
+                  subnetMask: deviceInfo.subnetMask
+                });
+                
+                // 通知前端设备信息已更新
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                  mainWindow.webContents.send('device:updated', {
+                    id: existingDeviceInDb.id,
+                    ip: deviceInfo.ip,
+                    port: deviceInfo.port,
+                    gateway: deviceInfo.gateway,
+                    subnetMask: deviceInfo.subnetMask
+                  });
+                }
+              }
+            }
+          }
+        } catch (dbError) {
+          logger.error(`检查设备是否存在失败：${dbError.message}`);
+        }
+      }
+
+      // 设备列表更新逻辑 - 添加else关键字
+      if (!existingDeviceInDiscovery) {
+        // 新增设备
+        logger.info(`发现新设备: IP=${deviceInfo.ip}，序列号=${deviceInfo.serialNumber}`);
         deviceInfo.tcpStatus = await this.testTcpConnection(deviceInfo.ip, deviceInfo.port);
-        
-        // 加入设备列表
         this.discoveredDevices.set(deviceKey, deviceInfo);
         
-        // 通知前端：新增设备
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('discovery:progress', {
             progress: 100,
@@ -332,79 +344,79 @@ class DeviceDiscovery {
           });
         }
       } else {
-        // 已有设备：对比关键字段是否发生变化
+        // 更新设备
         let hasChanges = false;
         const changedFields = [];
         
-        // 对比关键字段：deviceCode、gateway、netmask、port、hardwareReleaseTime、interfaceType
-        if (existingDevice.serialNumber !== deviceInfo.serialNumber) {
+        // 检查IP是否变化（核心优化）
+        if (existingDeviceInDiscovery.ip !== deviceInfo.ip) {
           hasChanges = true;
-          changedFields.push('deviceCode');
-          existingDevice.serialNumber = deviceInfo.serialNumber;
+          changedFields.push('ip');
+          existingDeviceInDiscovery.ip = deviceInfo.ip;
+          logger.info(`设备列表IP更新：设备编码=${deviceInfo.serialNumber}，旧IP=${existingDeviceInDiscovery.ip}，新IP=${deviceInfo.ip}`);
         }
         
-        if (existingDevice.gateway !== deviceInfo.gateway) {
+        // 检查其他字段变化
+        if (existingDeviceInDiscovery.gateway !== deviceInfo.gateway) {
           hasChanges = true;
           changedFields.push('gateway');
-          existingDevice.gateway = deviceInfo.gateway;
+          existingDeviceInDiscovery.gateway = deviceInfo.gateway;
         }
         
-        if (existingDevice.subnetMask !== deviceInfo.subnetMask) {
+        if (existingDeviceInDiscovery.subnetMask !== deviceInfo.subnetMask) {
           hasChanges = true;
-          changedFields.push('netmask');
-          existingDevice.subnetMask = deviceInfo.subnetMask;
+          changedFields.push('subnetMask');
+          existingDeviceInDiscovery.subnetMask = deviceInfo.subnetMask;
         }
         
-        if (existingDevice.port !== deviceInfo.port) {
+        if (existingDeviceInDiscovery.port !== deviceInfo.port) {
           hasChanges = true;
           changedFields.push('port');
-          existingDevice.port = deviceInfo.port;
+          existingDeviceInDiscovery.port = deviceInfo.port;
         }
         
-        if (existingDevice.hardwareReleaseTime !== deviceInfo.hardwareReleaseTime) {
+        if (existingDeviceInDiscovery.hardwareReleaseTime !== deviceInfo.hardwareReleaseTime) {
           hasChanges = true;
           changedFields.push('hardwareReleaseTime');
-          existingDevice.hardwareReleaseTime = deviceInfo.hardwareReleaseTime;
+          existingDeviceInDiscovery.hardwareReleaseTime = deviceInfo.hardwareReleaseTime;
         }
         
-        if (existingDevice.interfaceType !== deviceInfo.interfaceType) {
+        if (existingDeviceInDiscovery.interfaceType !== deviceInfo.interfaceType) {
           hasChanges = true;
           changedFields.push('interfaceType');
-          existingDevice.interfaceType = deviceInfo.interfaceType;
+          existingDeviceInDiscovery.interfaceType = deviceInfo.interfaceType;
         }
         
         // 更新网络接口信息
-        existingDevice.senderIp = deviceInfo.senderIp;
-        existingDevice.networkInfo = deviceInfo.networkInfo;
+        existingDeviceInDiscovery.senderIp = deviceInfo.senderIp;
+        existingDeviceInDiscovery.networkInfo = deviceInfo.networkInfo;
 
         // 记录旧的心跳时间用于比较
-        const oldHeartbeatTime = existingDevice.heartbeatTime;
+        const oldHeartbeatTime = existingDeviceInDiscovery.heartbeatTime;
         
         // 总是更新心跳时间和在线状态
-        existingDevice.heartbeatTime = deviceInfo.heartbeatTime;
-        existingDevice.lastHeartbeatTimestamp = Date.now();
-        existingDevice.isOnline = '在线';
+        existingDeviceInDiscovery.heartbeatTime = deviceInfo.heartbeatTime;
+        existingDeviceInDiscovery.lastHeartbeatTimestamp = Date.now();
+        existingDeviceInDiscovery.isOnline = '在线';
         
-        this.discoveredDevices.set(deviceKey, existingDevice);
+        this.discoveredDevices.set(deviceKey, existingDeviceInDiscovery);
         
-        // 如果有字段发生变化，或者心跳时间有更新，都通知前端
-        if (hasChanges || oldHeartbeatTime !== existingDevice.heartbeatTime) {
-          if (!hasChanges && oldHeartbeatTime !== existingDevice.heartbeatTime) {
+        // 通知前端更新
+        if (hasChanges || oldHeartbeatTime !== existingDeviceInDiscovery.heartbeatTime) {
+          if (!hasChanges && oldHeartbeatTime !== existingDeviceInDiscovery.heartbeatTime) {
             changedFields.push('heartbeatTime');
           }
           
-          logger.info(`设备信息更新: IP=${deviceInfo.ip}，接口类型: ${deviceInfo.interfaceType}，变化字段: ${changedFields.join(', ')}`);
+          logger.info(`设备信息更新: IP=${deviceInfo.ip}，变化字段: ${changedFields.join(', ')}`);
           
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('discovery:progress', {
               progress: 100,
-              devices: [existingDevice],
+              devices: [existingDeviceInDiscovery],
               action: 'update',
               changedFields: changedFields
             });
           }
-        } else {
-          logger.debug(`设备心跳更新: IP=${deviceInfo.ip}，无关键字段变化`);
         }
       }
 
@@ -449,61 +461,51 @@ class DeviceDiscovery {
    */
   async testTcpConnection(ip, port) {
     return new Promise((resolve) => {
-      const timeout = 2000; // 2秒超时（同Python的超时逻辑）
       const socket = new net.Socket();
+      const timeout = 2000; // 2秒超时
 
-      // 超时处理
-      const timer = setTimeout(() => {
-        socket.destroy();
-        logger.debug(`TCP测试超时: ${ip}:${port}（${timeout}ms）`);
-        resolve(false);
-      }, timeout);
+      socket.setTimeout(timeout);
 
-      // 连接成功
-      socket.connect(port, ip, () => {
-        clearTimeout(timer);
+      socket.on('connect', () => {
         socket.destroy();
-        logger.debug(`TCP测试成功: ${ip}:${port}`);
-        resolve(true);
+        resolve('TCP连接成功');
       });
 
-      // 连接失败
-      socket.on('error', (err) => {
-        clearTimeout(timer);
-        logger.debug(`TCP测试失败: ${ip}:${port}（原因：${err.message}）`);
-        resolve(false);
+      socket.on('error', () => {
+        socket.destroy();
+        resolve('TCP连接失败');
       });
+
+      socket.on('timeout', () => {
+        socket.destroy();
+        resolve('TCP连接超时');
+      });
+
+      socket.connect(port, ip);
     });
   }
 
   /**
-   * 5. 对齐Python：心跳检查（每10秒判断设备是否离线）
+   * 5. 对齐Python：心跳检查（判断设备是否离线）
    */
   startHeartbeatCheck(mainWindow) {
-    // 清除旧定时器（避免重复）
-    if (this.heartbeatCheckInterval) {
-      clearInterval(this.heartbeatCheckInterval);
-    }
-
-    // 每10秒执行一次
     this.heartbeatCheckInterval = setInterval(() => {
-      const now = Date.now();
+      if (this.discoveredDevices.size === 0) return;
+
       const offlineDevices = [];
+      const now = Date.now();
 
       // 遍历所有设备，检查心跳时间
-      this.discoveredDevices.forEach((device, deviceKey) => {
-        const timeSinceLastHeartbeat = now - device.lastHeartbeatTimestamp;
-        
-        // 超过60秒无心跳：标记为离线
-        if (timeSinceLastHeartbeat > this.OFFLINE_THRESHOLD && device.isOnline !== '离线') {
-          device.isOnline = '离线';
-          this.discoveredDevices.set(deviceKey, device);
-          offlineDevices.push(device);
-          logger.debug(`设备离线: IP=${device.ip}（${timeSinceLastHeartbeat/1000}秒无心跳）`);
+      for (const [deviceKey, deviceInfo] of this.discoveredDevices.entries()) {
+        if (now - deviceInfo.lastHeartbeatTimestamp > this.OFFLINE_THRESHOLD) {
+          logger.info(`设备离线: IP=${deviceInfo.ip}，序列号=${deviceInfo.serialNumber}`);
+          deviceInfo.isOnline = '离线';
+          offlineDevices.push(deviceInfo);
+          this.discoveredDevices.set(deviceKey, deviceInfo);
         }
-      });
+      }
 
-      // 通知前端：更新离线设备状态
+      // 发送离线通知到前端
       if (offlineDevices.length > 0 && mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('discovery:progress', {
           progress: 100,
@@ -571,7 +573,5 @@ class DeviceDiscovery {
     };
   }
 }
-
-
 
 module.exports = DeviceDiscovery;

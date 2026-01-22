@@ -10,6 +10,10 @@
   <script src="https://unpkg.com/vue@2/dist/vue.js"></script>
   <script src="https://unpkg.com/element-ui/lib/index.js"></script>
   <style>
+    /* 添加v-cloak样式，防止Vue模板闪烁 */
+    [v-cloak] {
+      display: none !important;
+    }
     .el-dialog__wrapper {
       position: fixed;
       top: 0;
@@ -17,7 +21,7 @@
       bottom: 0;
       left: 0;
       overflow: auto;
-      z-index: 2000;
+z-index: 2000;
     }
     
     /* 确保弹窗按钮右对齐 */
@@ -30,7 +34,7 @@
   </style>
 </head>
 <body class="bg-gray-100 p-4">
-  <div id="discoverApp" class="max-w-none mx-auto h-full flex flex-col">
+  <div id="discoverApp" class="max-w-none mx-auto h-full flex flex-col" v-cloak>
     <!-- 顶部导航 -->
     <div class="mb-4">
       <el-button type="primary" @click="goBack">返回首页</el-button>
@@ -60,6 +64,7 @@
 
     <!-- 发现的设备列表 -->
     <div class="flex-grow overflow-auto">
+
       <el-table 
         :data="discoveredDevices" 
         border
@@ -248,10 +253,10 @@ methods: {
                 if (result && result.success) {
                   console.log('设备发现服务启动成功');
                   this.isDiscovering = true;
-this.discoveryMessage = '设备发现已启动，正在监听设备广播...';
+                  this.discoveryMessage = '设备发现已启动，正在监听设备广播...';
                   
                   setTimeout(() => {
-this.fetchDiscoveredDevices();
+                  this.fetchDiscoveredDevices();
                   }, 1000);
                 } else {
                   console.error('设备发现服务启动失败:', result?.error || '未知错误');
@@ -307,6 +312,7 @@ this.fetchDiscoveredDevices();
             return row.ip;
           },
           
+          // 添加或更新设备
           // 添加或更新设备
           addOrUpdateDevice(deviceData) {
             try {

@@ -7,6 +7,7 @@ if (!app) {
 // 移除require语句，直接使用全局的CalibrationManager类
 // CalibrationManager类现在通过script标签引入，在全局作用域中可用
 
+// 确保Vue实例在DOM完全加载后才创建
 document.addEventListener('DOMContentLoaded', () => {
   const vm = new Vue({
     el: '#app',

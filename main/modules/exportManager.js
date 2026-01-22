@@ -6,8 +6,15 @@ const logger = require('./logger');
 
 // 引入Excel处理库
 let xlsx;
+let xlsxStyle;
 try {
   xlsx = require('xlsx');
+  // 尝试加载xlsx-style库（用于高级样式设置）
+  try {
+    xlsxStyle = require('xlsx-style');
+  } catch (error) {
+    logger.warn('未安装xlsx-style库，将使用基础样式导出');
+  }
 } catch (error) {
   logger.warn('未安装xlsx库，请运行 npm install xlsx 来支持Excel导出功能');
 }
@@ -56,15 +63,84 @@ function prepareDeviceData(devices) {
     'ID': device.id,
     'IP地址': device.ip,
     '端口号': device.port,
-    '设备编码': device.device_code || '无',
+    '设备编码': device.device_code || ' ',
     '测试结果': translateTestResult(device.testResult),
     '失败原因': device.failure_reason || '',
     '故障器件': formatFaultyComponents(device.faulty_component),  //使用函数转换
     '备注': device.remark || '',
     '测试进度': `${device.progress || 0}%`,
-    '最后测试时间': formatDate(device.last_test_time),
-
+    '最近一次测试时间': formatDate(device.last_test_time),
   }));
+}
+
+/**
+ * 设置Excel表格样式
+ * @param {Object} ws - 工作表对象
+ * @param {Array} data - 数据数组
+ */
+function setExcelStyles(ws, data) {
+  // 设置列宽（单位：字符宽度）
+  ws['!cols'] = [
+    { wch: 8 },  // ID
+    { wch: 15 }, // IP地址
+    { wch: 10 }, // 端口号
+    { wch: 15 }, // 设备编码
+    { wch: 12 }, // 测试结果
+    { wch: 45 }, // 失败原因
+    { wch: 20 }, // 故障器件
+    { wch: 30 }, // 备注
+    { wch: 12 }, // 测试进度
+    { wch: 20 }, // 最后测试时间
+  ];
+
+  // 设置行高（单位：像素）
+  ws['!rows'] = [
+    { hpx: 30 }, // 标题行
+    ...Array(data.length).fill({ hpx: 25 }) // 数据行
+  ];
+
+  // 如果xlsx-style库已安装，设置更高级的样式
+  if (xlsxStyle) {
+    // 设置单元格样式
+    const range = xlsx.utils.decode_range(ws['!ref']);
+    
+    // 设置标题行样式
+    for (let C = range.s.c; C <= range.e.c; ++C) {
+      const cellAddress = xlsx.utils.encode_cell({ c: C, r: 0 });
+      if (!ws[cellAddress]) continue;
+      
+      ws[cellAddress].s = {
+        font: { bold: true, sz: 12, color: { rgb: '000000' } },
+        fill: { fgColor: { rgb: 'CCCCCC' } },
+        alignment: { horizontal: 'center', vertical: 'center' },
+        border: {
+          top: { style: 'thin', color: { rgb: '000000' } },
+          bottom: { style: 'thin', color: { rgb: '000000' } },
+          left: { style: 'thin', color: { rgb: '000000' } },
+          right: { style: 'thin', color: { rgb: '000000' } }
+        }
+      };
+    }
+
+    // 设置数据行样式
+    for (let R = range.s.r + 1; R <= range.e.r; ++R) {
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        const cellAddress = xlsx.utils.encode_cell({ c: C, r: R });
+        if (!ws[cellAddress]) continue;
+        
+        ws[cellAddress].s = {
+          font: { sz: 11, color: { rgb: '000000' } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+          border: {
+            top: { style: 'thin', color: { rgb: 'CCCCCC' } },
+            bottom: { style: 'thin', color: { rgb: 'CCCCCC' } },
+            left: { style: 'thin', color: { rgb: 'CCCCCC' } },
+            right: { style: 'thin', color: { rgb: 'CCCCCC' } }
+          }
+        };
+      }
+    }
+  }
 }
 
 /**
@@ -97,11 +173,19 @@ async function exportDevicesToExcel() {
     
     // 5. 创建工作簿
     const ws = xlsx.utils.json_to_sheet(excelData);
+    
+    // 6. 设置表格样式
+    setExcelStyles(ws, excelData);
+    
     const wb = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(wb, ws, '设备列表');
     
-    // 6. 写入文件
-    xlsx.writeFile(wb, filepath);
+    // 7. 写入文件（根据是否安装xlsx-style选择不同的写入方法）
+    if (xlsxStyle) {
+      xlsxStyle.writeFile(wb, filepath);
+    } else {
+      xlsx.writeFile(wb, filepath);
+    }
     
     logger.info(`设备信息已成功导出到: ${filepath}`);
     return filepath;
@@ -157,6 +241,10 @@ async function exportSelectedDevicesToExcel(deviceIds) {
     
     // 创建工作簿和工作表
     const ws = xlsx.utils.json_to_sheet(exportData);
+    
+    // 设置表格样式
+    setExcelStyles(ws, exportData);
+    
     const wb = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(wb, ws, '设备信息');
     
@@ -165,7 +253,12 @@ async function exportSelectedDevicesToExcel(deviceIds) {
     const fileName = `设备信息_选中_${timestamp}.xlsx`;
     const filePath = path.join(exportDir, fileName);
     
-    xlsx.writeFile(wb, filePath);
+    // 根据是否安装xlsx-style选择不同的写入方法
+    if (xlsxStyle) {
+      xlsxStyle.writeFile(wb, filePath);
+    } else {
+      xlsx.writeFile(wb, filePath);
+    }
     
     logger.info(`指定设备信息成功导出到: ${filePath}`);
     

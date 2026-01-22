@@ -13,17 +13,11 @@ const exportManager = require('../modules/exportManager');
 const SerialPort = require('serialport'); // 添加SerialPort导入
 // 导入串口通信模块
 const serialCommunicator = require('../modules/serialCommunicator');
+// 确保正确导入db对象
+const db = require('../db/db');
 
 
 
-// 创建数据库连接
-const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error('数据库连接失败:', err.message);
-  } else {
-    console.log('成功连接到SQLite数据库');
-  }
-});
 
 
 
@@ -96,6 +90,7 @@ function register() {
       return { success: false, error: error.message, total: 0, list: [] };
     }
   });
+  
 
   // 设备管理：更新设备
   ipcMain.handle('device:update', async (event, deviceInfo) => {
@@ -561,3 +556,4 @@ function unregister() {
 }
 
 module.exports = { register, unregister, setDeviceDiscoveryInstance };
+
