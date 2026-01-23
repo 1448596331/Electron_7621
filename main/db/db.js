@@ -81,7 +81,9 @@ function checkAndAddMissingColumns(db) {
     { name: 'progress', type: 'INTEGER DEFAULT 0' },
     { name: 'last_test_time', type: 'TIMESTAMP' },
     { name: 'rs485_port', type: 'TEXT' },
-    { name: 'usb_port', type: 'TEXT' }
+    { name: 'usb_port', type: 'TEXT' },
+    { name: 'gateway', type: 'TEXT' },        // 添加这一行
+    { name: 'subnetMask', type: 'TEXT' }      // 添加这一行
   ];
   
   // 先获取表的所有字段信息

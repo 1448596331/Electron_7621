@@ -309,43 +309,46 @@ methods: {
           
           // 获取行的唯一标识符
           getRowKey(row) {
-            return row.ip;
+            return row.serialNumber;
           },
           
           // 添加或更新设备
           // 添加或更新设备
           addOrUpdateDevice(deviceData) {
-            try {
-              console.log('开始处理设备数据:', deviceData);
-              
-              const device = this.normalizeDeviceData(deviceData);
-              
-              if (!device.ip) {
-                console.warn('忽略无效设备，缺少IP地址:', device);
-                return;
-              }
-              
-              const deviceId = device.ip;
-              const existingIndex = this.discoveredDevices.findIndex(d => d.ip === deviceId);
-              
-              if (existingIndex >= 0) {
-                this.$set(this.discoveredDevices, existingIndex, {
-                  ...this.discoveredDevices[existingIndex],
-                  ...device,
-                  heartbeatTime: device.heartbeatTime || new Date().toLocaleString()
-                });
-                console.log('更新设备:', deviceId);
-              } else {
-                this.discoveredDevices.push(device);
-                console.log('新增设备:', deviceId);
-              }
-              
-              console.log('当前设备列表:', this.discoveredDevices);
-              
-            } catch (error) {
-              console.error('添加或更新设备时出错:', error, deviceData);
+          try {
+            console.log('开始处理设备数据:', deviceData);
+            
+            const device = this.normalizeDeviceData(deviceData);
+            
+            if (!device.ip) {
+              console.warn('忽略无效设备，缺少IP地址:', device);
+              return;
             }
-          },
+            
+            // 使用序列号作为设备唯一标识符，与后端保持一致
+            const deviceId = device.serialNumber;
+            const existingIndex = this.discoveredDevices.findIndex(d => d.serialNumber === deviceId);
+            
+            if (existingIndex >= 0) {
+              // 更新现有设备
+              this.$set(this.discoveredDevices, existingIndex, {
+                ...this.discoveredDevices[existingIndex],
+                ...device,
+                heartbeatTime: device.heartbeatTime || new Date().toLocaleString()
+              });
+              console.log('更新设备:', deviceId);
+            } else {
+              // 添加新设备
+              this.discoveredDevices.push(device);
+              console.log('新增设备:', deviceId);
+            }
+            
+            console.log('当前设备列表:', this.discoveredDevices);
+            
+          } catch (error) {
+            console.error('添加或更新设备时出错:', error, deviceData);
+          }
+        },
           
           // 标准化设备数据
           normalizeDeviceData(deviceData) {

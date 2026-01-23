@@ -213,7 +213,7 @@ class DeviceDiscovery {
       const messageStr = msg.toString().trim();
       logger.debug(`收到设备广播 from ${rinfo.address}:${rinfo.port}`);
       logger.debug(`广播内容: ${messageStr}`);
-
+  
       // 解析JSON消息
       let message;
       try {
@@ -222,12 +222,12 @@ class DeviceDiscovery {
         logger.debug(`忽略非JSON格式消息: ${messageStr}`);
         return;
       }
-
+  
       if (!message.wan) {
         logger.debug(`忽略无wan字段的消息: ${JSON.stringify(message)}`);
         return;
       }
-
+  
       // 智能选择网络接口信息
       const senderIp = rinfo.address;
       const wan = message.wan;
@@ -259,7 +259,7 @@ class DeviceDiscovery {
           selectedNetmask = wan.netmask;
         }
       }
-
+  
       // 提取设备核心信息
       const deviceInfo = {
         ip: selectedIp,
@@ -286,12 +286,12 @@ class DeviceDiscovery {
           }
         }
       };
-
-      // 统一使用设备编码作为唯一标识
+  
+      // 统一使用设备编码作为唯一标识，确保Map中同一编码只存在一条数据
       const deviceKey = deviceInfo.serialNumber !== 'N/A' ? deviceInfo.serialNumber : deviceInfo.ip;
       const existingDeviceInDiscovery = this.discoveredDevices.get(deviceKey);
-
-      // 检查是否需要更新数据库（统一处理设备编码存在的情况）
+  
+      // 检查是否需要更新数据库
       if (deviceInfo.serialNumber !== 'N/A') {
         try {
           // 获取所有相同设备编码的设备
@@ -299,8 +299,11 @@ class DeviceDiscovery {
           if (existingDevicesInDb && existingDevicesInDb.length > 0) {
             // 批量更新数据库
             for (const existingDeviceInDb of existingDevicesInDb) {
-              if (existingDeviceInDb.ip !== deviceInfo.ip) {
-                logger.info(`设备IP更新：设备编码=${deviceInfo.serialNumber}，旧IP=${existingDeviceInDb.ip}，新IP=${deviceInfo.ip}`);
+              if (existingDeviceInDb.ip !== deviceInfo.ip || 
+                  existingDeviceInDb.port !== deviceInfo.port ||
+                  existingDeviceInDb.gateway !== deviceInfo.gateway ||
+                  existingDeviceInDb.subnetMask !== deviceInfo.subnetMask) {
+                logger.info(`设备信息更新：设备编码=${deviceInfo.serialNumber}，旧IP=${existingDeviceInDb.ip}，新IP=${deviceInfo.ip}`);
                 
                 await db.device.updateDevice({
                   ...existingDeviceInDb,
@@ -327,10 +330,15 @@ class DeviceDiscovery {
           logger.error(`检查设备是否存在失败：${dbError.message}`);
         }
       }
-
-      // 设备列表更新逻辑 - 添加else关键字
+  
+      // 设备列表更新逻辑 - 确保始终保存最新数据
+      let isNewDevice = false;
+      let action = 'update';
+  
       if (!existingDeviceInDiscovery) {
         // 新增设备
+        isNewDevice = true;
+        action = 'add';
         logger.info(`发现新设备: IP=${deviceInfo.ip}，序列号=${deviceInfo.serialNumber}`);
         deviceInfo.tcpStatus = await this.testTcpConnection(deviceInfo.ip, deviceInfo.port);
         this.discoveredDevices.set(deviceKey, deviceInfo);
@@ -344,82 +352,30 @@ class DeviceDiscovery {
           });
         }
       } else {
-        // 更新设备
-        let hasChanges = false;
-        const changedFields = [];
+        // 更新设备 - 始终使用最新的数据覆盖旧数据
+        // 合并设备信息，保留TCP连接状态，更新其他所有字段
+        const updatedDevice = {
+          ...existingDeviceInDiscovery,
+          ...deviceInfo,
+          tcpStatus: existingDeviceInDiscovery.tcpStatus // 保留现有的TCP连接状态
+        };
+  
+        // 更新设备列表（始终保存最新数据）
+        this.discoveredDevices.set(deviceKey, updatedDevice);
         
-        // 检查IP是否变化（核心优化）
-        if (existingDeviceInDiscovery.ip !== deviceInfo.ip) {
-          hasChanges = true;
-          changedFields.push('ip');
-          existingDeviceInDiscovery.ip = deviceInfo.ip;
-          logger.info(`设备列表IP更新：设备编码=${deviceInfo.serialNumber}，旧IP=${existingDeviceInDiscovery.ip}，新IP=${deviceInfo.ip}`);
-        }
+        logger.info(`设备信息更新: IP=${deviceInfo.ip}，序列号=${deviceInfo.serialNumber}`);
         
-        // 检查其他字段变化
-        if (existingDeviceInDiscovery.gateway !== deviceInfo.gateway) {
-          hasChanges = true;
-          changedFields.push('gateway');
-          existingDeviceInDiscovery.gateway = deviceInfo.gateway;
-        }
-        
-        if (existingDeviceInDiscovery.subnetMask !== deviceInfo.subnetMask) {
-          hasChanges = true;
-          changedFields.push('subnetMask');
-          existingDeviceInDiscovery.subnetMask = deviceInfo.subnetMask;
-        }
-        
-        if (existingDeviceInDiscovery.port !== deviceInfo.port) {
-          hasChanges = true;
-          changedFields.push('port');
-          existingDeviceInDiscovery.port = deviceInfo.port;
-        }
-        
-        if (existingDeviceInDiscovery.hardwareReleaseTime !== deviceInfo.hardwareReleaseTime) {
-          hasChanges = true;
-          changedFields.push('hardwareReleaseTime');
-          existingDeviceInDiscovery.hardwareReleaseTime = deviceInfo.hardwareReleaseTime;
-        }
-        
-        if (existingDeviceInDiscovery.interfaceType !== deviceInfo.interfaceType) {
-          hasChanges = true;
-          changedFields.push('interfaceType');
-          existingDeviceInDiscovery.interfaceType = deviceInfo.interfaceType;
-        }
-        
-        // 更新网络接口信息
-        existingDeviceInDiscovery.senderIp = deviceInfo.senderIp;
-        existingDeviceInDiscovery.networkInfo = deviceInfo.networkInfo;
-
-        // 记录旧的心跳时间用于比较
-        const oldHeartbeatTime = existingDeviceInDiscovery.heartbeatTime;
-        
-        // 总是更新心跳时间和在线状态
-        existingDeviceInDiscovery.heartbeatTime = deviceInfo.heartbeatTime;
-        existingDeviceInDiscovery.lastHeartbeatTimestamp = Date.now();
-        existingDeviceInDiscovery.isOnline = '在线';
-        
-        this.discoveredDevices.set(deviceKey, existingDeviceInDiscovery);
-        
-        // 通知前端更新
-        if (hasChanges || oldHeartbeatTime !== existingDeviceInDiscovery.heartbeatTime) {
-          if (!hasChanges && oldHeartbeatTime !== existingDeviceInDiscovery.heartbeatTime) {
-            changedFields.push('heartbeatTime');
-          }
-          
-          logger.info(`设备信息更新: IP=${deviceInfo.ip}，变化字段: ${changedFields.join(', ')}`);
-          
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('discovery:progress', {
-              progress: 100,
-              devices: [existingDeviceInDiscovery],
-              action: 'update',
-              changedFields: changedFields
-            });
-          }
+        // 通知前端设备信息已更新
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('discovery:progress', {
+            progress: 100,
+            message: `设备更新: ${deviceInfo.ip}`,
+            devices: [updatedDevice],
+            action: 'update'
+          });
         }
       }
-
+  
     } catch (error) {
       logger.error(`处理设备广播失败: ${error.message}（错误堆栈：${error.stack}）`);
     }
