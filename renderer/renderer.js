@@ -100,6 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.electronAPI.removeAllListeners('test:deviceProgress');
       window.electronAPI.removeAllListeners('test:batchProgress');
       window.electronAPI.removeAllListeners('test:batchComplete');
+      window.electronAPI.removeAllListeners('device:statusUpdated'); // 清理TCP状态监听器
     },
     methods: {
       // 注册Electron IPC监听
@@ -148,9 +149,44 @@ document.addEventListener('DOMContentLoaded', () => {
         console.log('渲染进程收到设备测试结果数据库更新事件:', data);
         this.handleDeviceTestResultUpdated(data);
       });
+
+       // 5. TCP状态更新监听器
+      this.tcpStatusListener = window.electronAPI.onDeviceStatusUpdated((event, data) => {
+    
+        this.handleDeviceStatusUpdated(data);
+      });
       
       console.log('IPC监听器注册完成');
     },
+
+    // 新增：处理TCP状态更新事件
+    // 修改后：
+  handleDeviceStatusUpdated(data) {
+    try {
+      if (!data || !data.deviceId) {
+        return;  // 移除警告日志
+      }
+      
+      const deviceId = parseInt(data.deviceId);
+      const deviceIndex = this.devices.findIndex(d => d.id === deviceId);
+      
+      if (deviceIndex !== -1) {
+        // 使用Vue.set确保响应式更新
+        this.$set(this.devices[deviceIndex], 'tcpStatus', data.tcpStatus);
+        
+        // 只在设备状态变为"已连接"时打印日志
+        if (data.tcpStatus) {
+          console.log(`设备 ${deviceId} TCP状态已更新为: 已连接`);
+        }
+        
+        // 强制视图更新
+        this.$forceUpdate();
+      }
+    } catch (error) {
+      // 可以考虑保留错误日志以便调试
+      console.error('处理TCP状态更新失败:', error);
+    }
+  },
 
   // 新增：处理测试结果更新事件
   handleTestResultUpdated(data) {
@@ -181,7 +217,6 @@ document.addEventListener('DOMContentLoaded', () => {
           this.loadDevices();
         }, 500);
       } else {
-        console.warn(`未找到设备ID: ${deviceId}，尝试重新加载列表`);
         this.loadDevices();
       }
     } catch (error) {

@@ -11,6 +11,7 @@ const HttpServer = require('./modules/httpServer'); // 导入HTTP服务器模块
 
 // 全局变量
 let httpServer = null;
+let mainWindow = null; // 添加这行
 
 // 初始化数据库和日志
 function init() {
@@ -40,8 +41,13 @@ app.whenReady().then(async () => {
   const deviceDiscovery = new DeviceDiscovery();
   setDeviceDiscoveryInstance(deviceDiscovery);
   
+  // 在全局变量部分添加窗口引用
+  let httpServer = null;
+  let mainWindow = null; // 添加这行
+  
+  // 在app.whenReady()回调中修改
   register();           // 注册IPC事件处理程序
-  const mainWindow = createWindow(); // 创建窗口并保存引用
+  mainWindow = createWindow(); // 保存全局窗口引用
   
   // 应用启动时自动开始设备发现
   deviceDiscovery.startDiscovery(mainWindow).catch(err => {

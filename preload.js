@@ -74,11 +74,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // 测试进度监听
+    // 测试进度监听
+    // 修正重复的onDeviceStatusUpdated定义
     onDeviceStatusUpdated: (callback) => {
-    const listener = (event, data) => callback(event, data);
-    ipcRenderer.on('test:deviceStatusUpdated', listener);
-    return () => ipcRenderer.removeListener('test:deviceStatusUpdated', listener);
-  },
+      const listener = (event, data) => callback(event, data);
+      ipcRenderer.on('device:statusUpdated', listener);  // 使用正确的事件名称
+      return () => ipcRenderer.removeListener('device:statusUpdated', listener);
+    },
   
   onTestBatchProgress: (callback) => {
     const listener = (event, data) => callback(event, data);

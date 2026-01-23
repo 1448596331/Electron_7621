@@ -1,8 +1,9 @@
-const { ipcMain } = require('electron');
+const { ipcMain, BrowserWindow } = require('electron');
 const logger = require('./logger');
 const path = require('path');
 const db = require('../db/db');
 const communicator = require('./communicator');
+
 
 // 保存所有活跃的TCP连接引用（仅用于程序退出时清理）
 const activeConnections = new Map();
@@ -122,16 +123,70 @@ async function checkConnections(deviceId, deviceInfo) {
   // 更新数据库状态
   await db.device.updateDeviceStatus(deviceId, tcpStatus);
 
-  // 通知渲染进程状态更新
-  ipcMain.emit('device:statusUpdated', null, {
-    deviceId,
-    tcpStatus
+  // 通知渲染进程状态更新 - 修正版本
+  BrowserWindow.getAllWindows().forEach(window => {
+    window.webContents.send('device:statusUpdated', {
+      deviceId,
+      tcpStatus
+    });
   });
 
   logger.info(`设备${deviceId}连接检测完成：TCP=${tcpStatus}`);
 }
 
 // 应用启动时一次性检测所有设备连接状态
+// 添加定时器变量
+let tcpCheckInterval = null;
+
+// 删除这段错误添加的代码
+// BrowserWindow.getAllWindows().forEach(window => {
+//   window.webContents.send('device:statusUpdated', {
+//     deviceId,
+//     tcpStatus
+//   });
+// });
+
+// 启动定期TCP状态检测（每10秒）
+function startPeriodicTcpCheck() {
+  // 清除现有定时器（如果存在）
+  if (tcpCheckInterval) {
+    clearInterval(tcpCheckInterval);
+  }
+  
+  // 每10秒检测一次所有设备的TCP状态
+  tcpCheckInterval = setInterval(async () => {
+    try {
+      const allDevices = await db.device.getAll();
+      
+      // 并行检测所有设备
+      const checkPromises = allDevices.map(async device => {
+        try {
+          await checkConnections(device.id, device);
+        } catch (error) {
+          logger.error(`定期检查设备${device.id}连接状态失败: ${error.message}`);
+        }
+      });
+      
+      await Promise.all(checkPromises);
+      logger.info('定期TCP状态检测完成');
+    } catch (error) {
+      logger.error(`定期批量检查设备连接状态失败: ${error.message}`);
+    }
+  }, 20000); // 10秒检测一次
+
+  logger.info('定期TCP状态检测已启动');
+}
+
+// 停止定期TCP状态检测
+function stopPeriodicTcpCheck() {
+  if (tcpCheckInterval) {
+    clearInterval(tcpCheckInterval);
+    tcpCheckInterval = null;
+    logger.info('定期TCP状态检测已停止');
+  }
+}
+
+// 在应用启动时检测所有设备连接状态并启动定期检测
 async function checkAllDevicesOnStartup() {
   try {
     const allDevices = await db.device.getAll();
@@ -147,6 +202,9 @@ async function checkAllDevicesOnStartup() {
     
     await Promise.all(checkPromises);
     logger.info('所有设备启动时连接检测完成');
+    
+    // 启动定期检测
+    startPeriodicTcpCheck();
   } catch (error) {
     logger.error(`批量检查设备连接状态失败: ${error.message}`);
   }
